@@ -21,7 +21,7 @@ set.seed(1234567)
 #update file with new data as needed
 Sed_Data_GLH <- read.csv("C:/Users/hemme129/Documents/Sediment ID Backups/Sediment_Zoop_ID_20261124.csv", na.strings = c("N/A", "NA", ""))
 #read in Erin's surface sediment data too
-Sed_Data_EMM <- read.csv("C:/Users/hemme129/Documents/Sediment ID Backups/Sediment_SurfZoop_ID_EMM_20261124.csv", na.strings = c("N/A", "NA", ""))
+Sed_Data_EMM <- read.csv("C:/Users/hemme129/Documents/Sediment ID Backups/Sediment_SurfZoop_ID_EMM_20261202.csv", na.strings = c("N/A", "NA", ""))
 #reformat Erin's data to match mine
 Sed_Data_EMM_format <- Sed_Data_EMM %>% 
   select(-Transect, -X)
