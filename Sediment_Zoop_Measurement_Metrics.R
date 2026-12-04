@@ -4,6 +4,8 @@
 #packages
 library(tidyverse)
 library(ggplot2)
+library(lme4)
+library(lmerTest)
 
 
 #Read in data----
@@ -341,6 +343,8 @@ cor(mes_data_wide_clean$muc_len_um, mes_data_wide_clean$muc_seg, use = "complete
 mucro_lm <- lm(muc_seg ~ muc_len_um, data = mes_data_wide_clean)
 summary(mucro_lm)
 #R2 = 0.61 - so explains quite a bit of variation too
+#save plot
+#ggsave(filename = "Mucro_length_v_segments.png", plot = mucro_len_seg, width = 8, height = 6, units = "in", dpi = 600)
 
 ant_len_seg <- ggplot(data = subset(mes_data_wide_clean, !is.na(ant_len_um) & !is.na(ant_seg)), aes(x = ant_len_um, y = ant_seg))+
   geom_point()+
@@ -355,6 +359,8 @@ cor(mes_data_wide_clean$ant_len_um, mes_data_wide_clean$ant_seg, use = "complete
 ant_lm <- lm(ant_seg ~ ant_len_um, data = mes_data_wide_clean)
 summary(ant_lm)
 #R2 = 0.54 - so explains not a ton of variation
+#save plot
+#ggsave(filename = "Antennule_length_v_segments.png", plot = ant_len_seg, width = 8, height = 6, units = "in", dpi = 600)
 
 #what if I restrict this to antennules 180 um or shorter? - visual breakpoint
 short_ant_subset <- mes_data_wide_clean %>% 
@@ -379,9 +385,9 @@ summary(ant_lm)
 
 
 
-#Means + top 20% means by structure----
+#Means + top 25% means by structure----
 #do some basic calculations for each measured structure
-#top 10% accounts for the fact that they shed while they grow, so looks at how big they can get
+#top 25% (75th percentile and above) accounts for the fact that they shed while they grow, so looks at how big they can get
 
 mean_strucutre <- mes_data_long_clean %>% 
   group_by(LakeName, Structure) %>% 
@@ -391,16 +397,17 @@ mean_strucutre <- mes_data_long_clean %>%
     .groups = "drop"
   )
 
-top20_mean_structure <- mes_data_long_clean %>% 
+top25_mean_structure <- mes_data_long_clean %>% 
   group_by(LakeName, Structure) %>% 
-  slice_max(order_by = Measurement, prop = 0.2) %>%
   summarize(
-    top20_mean = mean(Measurement, na.rm = TRUE),
-    top20_mean_n = n(),
+    #calculate value of 75th percentile
+    q75 = quantile(Measurement, probs = 0.75),
+    top25_mean = mean(Measurement[Measurement >= q75]),
+    top25_mean_n = sum(Measurement >= q75),
     .groups = "drop"
   )
 
-lake_structure_means <- full_join(mean_strucutre, top20_mean_structure, by = c("LakeName", "Structure"))
+lake_structure_means <- full_join(mean_strucutre, top25_mean_structure, by = c("LakeName", "Structure"))
 
 #how much does it vary by lake?
 ggplot(data = lake_structure_means, aes(x = LakeName, y = mean))+
@@ -412,130 +419,32 @@ ggplot(data = lake_structure_means, aes(x = LakeName, y = mean))+
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 #really the same info that is in the boxplot above
 
-#top20 will be different
-ggplot(data = lake_structure_means, aes(x = LakeName, y = top20_mean))+
+#top25 will be different
+ggplot(data = lake_structure_means, aes(x = LakeName, y = top25_mean))+
   geom_col()+
-  geom_text(aes(label = top20_mean_n), vjust = -0.5, size = 3.5)+
+  geom_text(aes(label = top25_mean_n), vjust = -0.5, size = 3.5)+
   facet_wrap(vars(Structure), scales = "free")+
-  labs(title = "Top 20% Mean")+
+  labs(title = "Top 25% Mean")+
   theme_classic()+
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 
-#compare mean to top_20 mean
-ggplot(data = lake_structure_means, aes(x = mean, y = top20_mean))+
+#compare mean to top_25 mean
+mean_v_quart_mean <- ggplot(data = lake_structure_means, aes(x = mean, y = top25_mean))+
   geom_point()+
   facet_wrap(vars(Structure), scales = "free")+
-  labs(title = "Mean vs. Top 20% Mean with 1:1 reference line")+
+  labs(title = "Mean vs. Top 25% Mean with 1:1 reference line")+
   geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "red")+ #1:1 line for reference
+  geom_smooth(method = "lm")+
   theme_classic()
+mean_v_quart_mean
+#this is pretty linear actually
+#ggsave(filename = "Measurement_mean_v_75thQuart_mean.png", plot = mean_v_quart_mean, width = 12, height = 8, units = "in", dpi = 600)
 
 
-
-#Means + top 10% means by structure AND taxon ----
-
-mean_strucutre_taxa <- mes_data_long_clean %>% 
-  group_by(LakeName, Structure, Taxa) %>% 
-  summarize(
-    mean = mean(Measurement, na.rm = TRUE),
-    mean_n = n(),
-    .groups = "drop"
-  )
-
-top20_mean_structure_taxa <- mes_data_long_clean %>% 
-  group_by(LakeName, Structure, Taxa) %>% 
-  slice_max(order_by = Measurement, prop = 0.2) %>%
-  summarize(
-    top20_mean = mean(Measurement, na.rm = TRUE),
-    top20_mean_n = n(),
-    .groups = "drop"
-  )
-
-lake_structure_taxa_means <- full_join(mean_strucutre_taxa, top20_mean_structure_taxa, by = c("LakeName", "Structure", "Taxa"))
-
-#Plot these
-taxa_mean_plots <- list()
-
-#how much does it vary by lake?
-
-#start with raw boxplot
-boxplots_taxa <- list()
-
-for (i in unique(mes_data_long_clean$Structure)){
-  
-  plot_data <- mes_data_long_clean %>% 
-    filter(Structure == i)
-  
-  boxplots_taxa[[i]] <- ggplot(data = plot_data, aes(x = LakeName, y = Measurement))+
-    geom_boxplot()+
-    facet_wrap(vars(Taxa), scales = "free")+
-    labs(title = i)+
-    theme_classic()+
-    theme(axis.text.x = element_text(angle = 45, hjust = 1))
-}
-
-
-
-for (i in unique(lake_structure_taxa_means$Structure)){
-  
-  plot_data <- lake_structure_taxa_means %>% 
-    filter(Structure == i)
-  
-  taxa_mean_plots[[i]] <-ggplot(data = plot_data, aes(x = LakeName, y = mean))+
-    geom_col()+
-    geom_text(aes(label = mean_n), vjust = -0.5, size = 3.5)+
-    facet_wrap(vars(Taxa))+
-    labs(title = paste(i, "Mean"))+
-    #theme_classic()+
-    theme(axis.text.x = element_text(angle = 45, hjust = 1))
-}
-
-#really the same info that is in the boxplot above
-
-#top20 will be different
-ggplot(data = lake_structure_means, aes(x = LakeName, y = top20_mean))+
-  geom_col()+
-  geom_text(aes(label = top20_mean_n), vjust = -0.5, size = 3.5)+
-  facet_wrap(vars(Structure), scales = "free")+
-  labs(title = "Top 20% Mean")+
-  theme_classic()+
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
-
-#compare mean to top_20 mean
-ggplot(data = lake_structure_means, aes(x = mean, y = top20_mean))+
-  geom_point()+
-  facet_wrap(vars(Structure), scales = "free")+
-  labs(title = "Mean vs. Top 20% Mean with 1:1 reference line")+
-  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "red")+ #1:1 line for reference
-  theme_classic()
-
-
-#SELECTED MEASUREMENTS---------------------------
-
-
-
-#summarize the mean and top20 mean for these 6 measurements
-select_mean <- mes_long_complete %>% 
-  group_by(LakeName, Structure) %>% 
-  summarize(
-    mean = mean(Measurement, na.rm = TRUE),
-    mean_n = n(),
-    .groups = "drop"
-  )
-
-select_top20_mean <- mes_long_complete %>% 
-  group_by(LakeName, Structure) %>% 
-  slice_max(order_by = Measurement, prop = 0.2) %>%
-  summarize(
-    top20_mean = mean(Measurement, na.rm = TRUE),
-    top20_mean_n = n(),
-    .groups = "drop"
-  )
-
-select_structure_means <- full_join(select_mean, select_top20_mean, by = c("LakeName", "Structure"))
-
+#SAMPLE SIZES-------------
 
 #make a plot of how much data we have (Korosi et al. 2013 suggest at least 35 per interval)
-n_plots <- ggplot(data = select_structure_means, aes(x = LakeName, y = mean_n))+
+n_plots <- ggplot(data = lake_structure_means, aes(x = LakeName, y = mean_n))+
   geom_col()+
   facet_wrap(vars(Structure))+
   labs(y = "Sample Size")+
@@ -543,7 +452,6 @@ n_plots <- ggplot(data = select_structure_means, aes(x = LakeName, y = mean_n))+
   geom_hline(yintercept = 35, color = "red")+
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 n_plots
-
 #ggsave(filename = "Structure_Length_Sample_Sizes.png", plot = n_plots, width = 12, height = 8, units = "in", dpi = 600)
 
 
@@ -553,33 +461,53 @@ n_plots
 
 #a little exploration of mucro and carapace length relationships
 
-#pivot the data wider
-mes_wide_complete <- mes_long_complete %>% 
-  pivot_wider(names_from = Structure, values_from = Measurement)
+#scale carapace length
+mes_data_wide_clean$bos_car_len_um_scale <- as.numeric(scale(mes_data_wide_clean$bos_car_len_um))
 
-#first regress mucro length on carapace length
-mucro_lm <- lm(muc_len_um ~ bos_car_len_um, data = mes_wide_complete)
+#first regress mucro length on carapace length and get a correlation
+cor(mes_data_wide_clean$bos_car_len_um_scale, mes_data_wide_clean$muc_len_um, use = "complete.obs")
+#correlation = 0.36 - so not that correlated
+mucro_lm <- lm(muc_len_um ~ bos_car_len_um_scale, data = mes_data_wide_clean)
 summary(mucro_lm)
-#R2 = 0.13
+#R2 = 0.13 - very little variation explained
 
 #also visualize
-ggplot(data = mes_wide_complete, aes(x = bos_car_len_um, y = muc_len_um))+
+mucro_carap <- ggplot(data = mes_data_wide_clean, aes(x = bos_car_len_um, y = muc_len_um))+
   geom_point()+
   geom_smooth(method = "lm")+
   theme_classic()
+mucro_carap
+ggsave(filename = "Carapace_v_mucro_length.png", plot = mucro_carap, width = 12, height = 8, units = "in", dpi = 600)
 
 #try this again by lake
-mucro_lm_lake <- lm(muc_len_um ~ bos_car_len_um + LakeName, data = mes_wide_complete)
+mucro_lm_lake <- lm(muc_len_um ~ bos_car_len_um_scale + LakeName, data = mes_data_wide_clean)
 summary(mucro_lm_lake)
-#R2 = 0.56
+#R2 = 0.58
 #so relationships within a lake are more similar that lumping them all
 
-#also visualize
-ggplot(data = mes_wide_complete, aes(x = bos_car_len_um, y = muc_len_um, color = LakeName))+
+#do this with a random intercept structure by lake
+mucro_lm_lake_rand_int <- lmer(muc_len_um ~ bos_car_len_um_scale + (1|LakeName), data = mes_data_wide_clean)
+summary(mucro_lm_lake_rand_int)
+
+#do this with a random intercept AND slope structure by lake
+mucro_lm_lake_rand_int_slope <- lmer(muc_len_um ~ bos_car_len_um_scale + (1 + bos_car_len_um_scale|LakeName), data = mes_data_wide_clean)
+summary(mucro_lm_lake_rand_int_slope)
+
+#compare the three models
+anova(mucro_lm_lake_rand_int_slope, mucro_lm_lake_rand_int, mucro_lm_lake, mucro_lm)
+#okay so best model based on AIC is using lake as fixed effect but I really should have it as a random effect
+#random slope and intercept best for AIC but random intercpet best for BIC
+#doesn't really matter, the big thing here is including lake CONSISTENTLY RESULTS IN A HUGE IMPROVEMENT
+
+#visualize relationship by lake
+mucro_carap_lake <- ggplot(data = mes_data_wide_clean, aes(x = bos_car_len_um, y = muc_len_um, color = LakeName))+
   geom_point()+
   geom_smooth(method = "lm", se = FALSE)+ #no SE contours so I can see lines
-  theme_classic()
-
+  theme_classic()+
+  theme(legend.position = "none")+
+  labs(title = "B. longirostris carapace length vs. mucro length, colored by lake")
+mucro_carap_lake
+#ggsave(filename = "Carapace_v_mucro_length_by_lake.png", plot = mucro_carap_lake, width = 12, height = 8, units = "in", dpi = 600)
 
 ##FOLLOWING WHAT ARMSTRONG et al. 2025 did -----
 
