@@ -7,13 +7,10 @@ library(ggplot2)
 
 
 #Read in data----
-mes_data <- read.csv("Q:/Shared drives/Hansen Lab/RESEARCH PROJECTS/Walleye paleolimnology and zooplankton/Data/Processed Data/Sediment Zoop Processed Data/All_Measured_Remains2026-11-18.csv")
+mes_data <- read.csv("Q:/Shared drives/Hansen Lab/RESEARCH PROJECTS/Walleye paleolimnology and zooplankton/Data/Processed Data/Sediment Zoop Processed Data/All_Measured_Remains2026-12-02.csv")
 
 
-#QAQC----
-
-
-#make simpler names for the measurement columns and isolate columns you need for this
+#make simpler names for the measurement columns and isolate columns you need for this script
 mes_data_rename <- mes_data %>% 
   rename(car_len_um = Carapace.Length.µm,
          muc_len_um = Mucro.Length.µm,
@@ -38,8 +35,48 @@ mes_data_long <- mes_data_rename %>%
   filter(!is.na(Measurement))
 
 
+
+
+
+#Which measurements can we use?---------
+#WE CAN ONLY USE MEASUREMENTS WHERE WE HAVE DATA FOR ALL LAKES:
+#what do we have data from all lakes for:
+lake_count_by_structure_taxa <- mes_data_long %>% 
+  group_by(Structure, Taxa) %>% 
+  summarize(lake_count = length(unique(LakeName)),
+            .groups = "drop")
+#37 total lakes
+#data for all lakes for all Bosmina longirostris metrics
+#All but Sand Point and Namakan for chydorus brevilabris
+#Will lose anything called "Bosminid" but that's ok because we can't be sure which species of bosminid it is
+#Focus on these measurements, ignore all the others
+
+#isolate these measurements we will actually use
+mes_long_complete <- mes_data_long %>% 
+  filter(Taxa == "Bosmina longirostris" | Taxa == "Chydorus brevilabris") %>% 
+  #rename carapace length structure names to ID which species by the structure name
+  mutate(Structure = case_when(
+    Taxa == "Bosmina longirostris" & Structure == "car_len_um" ~ "bos_car_len_um",
+    Taxa == "Chydorus brevilabris" & Structure == "car_len_um" ~ "chy_car_len_um",
+    TRUE ~ Structure
+  ))
+
+#make boxplots of these - and save
+length_boxplots <- ggplot(data = mes_long_complete, aes(x = LakeName, y = Measurement))+
+  geom_boxplot()+
+  facet_wrap(vars(Structure), scales = "free")+
+  theme_classic()+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+length_boxplots
+#ggsave(filename = "Structure_Length_Boxplots.png", plot = length_boxplots, width = 12, height = 8, units = "in", dpi = 600)
+
+
+
+
+#QAQC----
+
 #histograms of each structure to look for outliers
-ggplot(data = mes_data_long, aes(x = Measurement, fill = IDed.by))+
+ggplot(data = mes_long_complete, aes(x = Measurement, fill = IDed.by))+
   facet_wrap(vars(Structure), scales = "free")+
   geom_histogram()+
   theme_classic()
@@ -47,12 +84,12 @@ ggplot(data = mes_data_long, aes(x = Measurement, fill = IDed.by))+
 #histograms of each structure by lake
 hist_by_lake <- list()
 
-for (i in unique(mes_data_long$Structure)){
-  plot_data <- mes_data_long %>% 
+for (i in unique(mes_long_complete$Structure)){
+  plot_data <- mes_long_complete %>% 
     filter(Structure == i)
   
   hist_by_lake[[i]] <- ggplot(data = plot_data, aes(x = Measurement, fill = IDed.by))+
-    facet_wrap(vars(LakeName), scales = "free")+
+    facet_wrap(vars(LakeName))+
     geom_histogram()+
     theme_classic()+
     labs(title = i)
@@ -60,69 +97,45 @@ for (i in unique(mes_data_long$Structure)){
 
 #problems:
 #definitely need to fix
-  #LOWMuskty_1_42 Antennule segment = 137, ant length = 14 - need to switch these
-  #Tenmile_1_176 Antennule segment = 67, no ant length - move 67 to ant.length 
   #Josephine_1_231 both mucro length and segment count listed as 33 - change segment count to NA
   #Silver_1_38 carap length = 43 and mucro length = 319 - need to switch there
   #silver_1_65 the mucro is so much shorter than the carapace and there's a note saying not sure if its actually a mucro - delete this one
 
 #maybe fix depending on outlier analysis
-  #There are 6 Leech mucros that are VERY long, some as long or longer than carapace length... lets delete these because they look like outliers and all happened around the same remain number - Adele probably forgot to select correct objective in microscope software
+  #There are 6 Leech mucros that are VERY long, some as long or longer than carapace length... may be a case of selecting wrong objective lens in microscope software
   #lets say the carapace has to be at least 1.5x times longer than the carapace to be considered actual data - there is a breakpoint in the data here, and mucro definitely can't be longer than carapace
 
-#checked and okay
-  #RedL_1_069 is very large carapace but its real, Erin left a note
-  #other big carapaces also look okay, they are species that are known to be large
-  #very small carapaces are also okay, they are all small species
-  #claw lengths all look okay
-
 #Make changes that need to happen for sure:
-mes_data_rename_rev1 <- mes_data_rename %>% 
-  mutate(ant_len_um = case_when(
-    Remain.Number == "LOWMuskey_1_42" ~ 137,
-    Remain.Number == "Tenmile_1_176" ~ 67,
-    TRUE ~ ant_len_um),
-    
-    ant_seg = case_when(
-      Remain.Number == "LOWMuskey_1_42" ~ 14,
-      Remain.Number == "Tenmile_1_176" ~ NA,
-      TRUE ~ ant_seg),
-    
-    muc_seg = case_when(
-      Remain.Number == "Josephine_1_231" ~ NA,
-      Remain.Number == "silver_1_65" ~ NA,
-      TRUE ~ muc_seg),
-    
-    muc_len_um = case_when(
-      Remain.Number == "Silver_1_38" ~ 43,
-      Remain.Number == "silver_1_65" ~ NA,
-      TRUE ~ muc_len_um),
-      
-    car_len_um = case_when(
-      Remain.Number == "Silver_1_38" ~ 319,
-      TRUE ~ car_len_um),
-  )
-
-
-#pivot longer with the corrections in it
-mes_data_long_rev1 <- mes_data_rename_rev1 %>% 
-  pivot_longer(cols = c(car_len_um, muc_len_um, muc_seg, ant_len_um, ant_seg, claw_len_um, carap.div.mucro), names_to = "Structure", values_to = "Measurement") %>% 
+mes_long_complete_rev <- mes_long_complete %>% 
+  mutate(Measurement = case_when(
+      Remain.Number == "Josephine_1_231" & Structure  ==  "muc_seg" ~ NA,
+      Remain.Number == "Silver_1_65" & Structure  ==  "muc_seg" ~ NA,
+      Remain.Number == "Silver_1_65" & Structure  ==  "muc_len_um" ~ NA,
+      Remain.Number == "Silver_1_38" & Structure  ==  "muc_len_um" ~ 43,
+      Remain.Number == "Silver_1_38" & Structure  ==  "bos_car_len_um" ~ 319,
+      #also need to fix the carap.div.mucro calculated from these
+      Remain.Number == "Silver_1_38" & Structure  ==  "carap.div.mucro" ~ 319/43,
+      Remain.Number == "Silver_1_65" & Structure  ==  "carap.div.mucro" ~ NA,
+      TRUE ~ Measurement),
+  ) %>% 
+  #remove the NA values I just created
   filter(!is.na(Measurement))
 
 
 #histograms of each structure to look for outliers
-ggplot(data = mes_data_long_rev1, aes(x = Measurement, fill = IDed.by))+
+ggplot(data = mes_long_complete_rev, aes(x = Measurement, fill = IDed.by))+
   facet_wrap(vars(Structure), scales = "free")+
   geom_histogram()+
   theme_classic()
 #looking better
 
 
-#if we pull out outliers with the interquartile range method from each structure distribution
-#remove points that are 1.5IQR below Q1 or 1.5IQR above Q3
+#to be considered an outlier, it has to be outside the 1.5IQR limits for the data across all lakes AND outside the lake-specific 1.5IQR
+#this would let a skewed or generally large/small lake-specific distribution "save" points that are not odd for that specific lake
+#Then individually look at each one designated to drop because Adam said to be careful and only drop things that are truly outrageous and MUST be measurement errors - generally err on the side of keep things in
 
-#calculate interquartile ranges by structure
-n <- length(unique(mes_data_long_rev1$Structure))
+#calculate interquartile ranges by structure across all lakes
+n <- length(unique(mes_long_complete_rev$Structure))
 
 IQR_by_structure <- data.frame(
   Structure = character(n),
@@ -135,9 +148,9 @@ IQR_by_structure <- data.frame(
 
 j <- 1
 
-for (i in unique(mes_data_long_rev1$Structure)){
+for (i in unique(mes_long_complete_rev$Structure)){
   #isolate structure
-  IQR_data <- mes_data_long %>% 
+  IQR_data <- mes_long_complete_rev %>% 
     filter(Structure == i)
   
   #calculations
@@ -159,44 +172,8 @@ for (i in unique(mes_data_long_rev1$Structure)){
 
 }
 
-#join these calculations to the measurement data and create a categorical metric for dropping or not
-mes_data_long_rev1_IQR <- left_join(mes_data_long_rev1, IQR_by_structure, by = "Structure") %>% 
-  mutate(drop.general = ifelse(Measurement < upper_limit.general & Measurement > lower_limit.general, "no", "yes"))
-
-#plot with vertical lines and colors for dropping
-ggplot(data = mes_data_long_rev1_IQR, aes(x = Measurement, fill = drop.general))+
-  facet_wrap(vars(Structure), scales = "free")+
-  geom_histogram()+
-  geom_vline(aes(xintercept = Q1.general), color = "blue")+
-  geom_vline(aes(xintercept = Q3.general), color = "blue")+
-  geom_vline(aes(xintercept = upper_limit.general), color = "red")+
-  geom_vline(aes(xintercept = lower_limit.general), color = "red")+
-  theme_classic()
-
-#histograms of each structure by lake
-hist_by_lake2 <- list()
-
-for (i in unique(mes_data_long_rev1_IQR$Structure)){
-  plot_data <- mes_data_long_rev1_IQR %>% 
-    filter(Structure == i)
-  
-  hist_by_lake2[[i]] <- ggplot(data = plot_data, aes(x = Measurement, fill = drop.general))+
-    facet_wrap(vars(LakeName), scales = "free")+
-    geom_histogram()+
-    theme_classic()+
-    geom_vline(aes(xintercept = Q1.general), color = "blue")+
-    geom_vline(aes(xintercept = Q3.general), color = "blue")+
-    geom_vline(aes(xintercept = upper_limit.general), color = "red")+
-    geom_vline(aes(xintercept = lower_limit.general), color = "red")+
-    labs(title = i)
-}
-
-
-#All these really need to be done by lake
-#quartiles are not representative of all lakes... so telling me to drop things that are outliers on the whole but just on edge of distribution for that lake
-
 #calculate interquartile ranges by structure by lake
-n <- length(unique(mes_data_long_rev1$Structure)) * length(unique(mes_data_long_rev1$LakeName))
+n <- length(unique(mes_long_complete_rev$Structure)) * length(unique(mes_long_complete_rev$LakeName))
 
 IQR_by_structure_lake <- data.frame(
   LakeName = character(n),
@@ -210,23 +187,23 @@ IQR_by_structure_lake <- data.frame(
 
 j <- 1
 
-for (k in unique(mes_data_long_rev1$LakeName)){
-
-  IQR_lake <- mes_data_long_rev1 %>%
+for (k in unique(mes_long_complete_rev$LakeName)){
+  
+  IQR_lake <- mes_long_complete_rev %>%
     filter(LakeName == k)
-
+  
   for (i in unique(IQR_lake$Structure)){
     #isolate structure
     IQR_data <- IQR_lake %>%
       filter(Structure == i)
-
+    
     #calculations
     Q1 <- quantile(IQR_data$Measurement, probs = 0.25, na.rm = TRUE)
     Q3 <- quantile(IQR_data$Measurement, probs = 0.75, na.rm = TRUE)
     IQR <- Q3-Q1
     lower <- Q1 - (1.5*IQR)
     upper <- Q3 + (1.5*IQR)
-
+    
     #fill in data frame
     IQR_by_structure_lake$LakeName[j] <- k
     IQR_by_structure_lake$Structure[j] <- i
@@ -235,58 +212,17 @@ for (k in unique(mes_data_long_rev1$LakeName)){
     IQR_by_structure_lake$IQR.lake[j] <- IQR
     IQR_by_structure_lake$lower_limit.lake[j] <- lower
     IQR_by_structure_lake$upper_limit.lake[j] <- upper
-
+    
     j <- j+1
-
+    
   }
 }
 
-
 #join these calculations to the measurement data and create a categorical metric for dropping or not
-mes_data_long_rev1_IQR_lake <- left_join(mes_data_long_rev1, IQR_by_structure_lake, by = c("LakeName", "Structure")) %>%
-  mutate(drop.lake = ifelse(Measurement < upper_limit.lake & Measurement > lower_limit.lake, "no", "yes"))
+mes_long_complete_rev_IQR_temp <- left_join(mes_long_complete_rev, IQR_by_structure, by = "Structure") %>% 
+  mutate(drop.general = ifelse(Measurement < upper_limit.general & Measurement > lower_limit.general, "no", "yes"))
 
-#plot with vertical lines and colors for dropping - this is uninterpretable with all the different quartiles
-ggplot(data = mes_data_long_rev1_IQR_lake, aes(x = Measurement, fill = drop.lake))+
-  facet_wrap(vars(Structure), scales = "free")+
-  geom_histogram()+
-  geom_vline(aes(xintercept = Q1.lake), color = "blue")+
-  geom_vline(aes(xintercept = Q3.lake), color = "blue")+
-  geom_vline(aes(xintercept = upper_limit.lake), color = "red")+
-  geom_vline(aes(xintercept = lower_limit.lake), color = "red")+
-  theme_classic()
-
-#histograms of each structure by lake
-hist_by_lake3 <- list()
-
-for (i in unique(mes_data_long_rev1_IQR_lake$Structure)){
-  plot_data <- mes_data_long_rev1_IQR_lake %>%
-    filter(Structure == i)
-
-  hist_by_lake3[[i]] <- ggplot(data = plot_data, aes(x = Measurement, fill = drop.lake))+
-    facet_wrap(vars(LakeName), scales = "free")+
-    geom_histogram()+
-    theme_classic()+
-    geom_vline(aes(xintercept = Q1.lake), color = "blue")+
-    geom_vline(aes(xintercept = Q3.lake), color = "blue")+
-    geom_vline(aes(xintercept = upper_limit.lake), color = "red")+
-    geom_vline(aes(xintercept = lower_limit.lake), color = "red")+
-    labs(title = i)
-}
-
-
-#okay actually now doing this I feel like it's too restrictive
-#telling me to drop too much, maybe including species would make it make more sense but doesn't feel necessary and hard to deal with rare species because not enough data
-#I know from counting there are really big and really small remains in the samples, and I'm targeting measurement error, not the true biological outliers
-#Therefore, I am looking to filter out the biological impossibilities, so going back to the aggregated cutoffs
-#I will hand-evaluate each one to make sure it's not a large species or a skewed but plausible distribution for a specific lake that should actually be kept, also checking notes
-
-#HERE'S AN IDEA:
-  #to be considered an outlier, it has to be outside the 1.5IQR limits for the data across all lakes AND outside the lake-specific 1.5IQR
-  #this would let a skewed or generally large/small lake-specific distribution "save" points that are not odd for that specific lake
-
-#combine the info on both ranges together
-mes_data_long_rev1_IQR_all <- left_join(mes_data_long_rev1_IQR, IQR_by_structure_lake, by = c("LakeName", "Structure"))%>%
+mes_long_complete_rev_IQR <- left_join(mes_long_complete_rev_IQR_temp, IQR_by_structure_lake, by = c("LakeName", "Structure")) %>%
   mutate(drop.lake = ifelse(Measurement < upper_limit.lake & Measurement > lower_limit.lake, "no", "yes")) %>% 
   mutate(drop.both = case_when(
     drop.lake == "yes" & drop.general == "yes" ~ "yes",
@@ -296,7 +232,7 @@ mes_data_long_rev1_IQR_all <- left_join(mes_data_long_rev1_IQR, IQR_by_structure
   )
     
 #plot this and color by the drop type
-ggplot(data = mes_data_long_rev1_IQR_all, aes(x = Measurement, fill = drop.both))+
+ggplot(data = mes_long_complete_rev_IQR, aes(x = Measurement, fill = drop.both))+
   facet_wrap(vars(Structure), scales = "free")+
   geom_histogram()+
   geom_vline(aes(xintercept = Q1.general), color = "blue")+
@@ -306,14 +242,14 @@ ggplot(data = mes_data_long_rev1_IQR_all, aes(x = Measurement, fill = drop.both)
   theme_classic()
 
 #histograms of each structure by lake
-hist_by_lake4 <- list()
+hist_by_lake2 <- list()
 
-for (i in unique(mes_data_long_rev1_IQR_all$Structure)){
-  plot_data <- mes_data_long_rev1_IQR_all %>% 
+for (i in unique(mes_long_complete_rev_IQR$Structure)){
+  plot_data <- mes_long_complete_rev_IQR %>% 
     filter(Structure == i)
   
-  hist_by_lake4[[i]] <- ggplot(data = plot_data, aes(x = Measurement, fill = Taxa))+
-    facet_wrap(vars(LakeName), scales = "free")+
+  hist_by_lake2[[i]] <- ggplot(data = plot_data, aes(x = Measurement, fill = drop.both))+
+    facet_wrap(vars(LakeName))+
     geom_histogram()+
     theme_classic()+
     geom_vline(aes(xintercept = Q1.general), color = "blue")+
@@ -328,72 +264,118 @@ for (i in unique(mes_data_long_rev1_IQR_all$Structure)){
 }
 
 
-#great, now go through the ones it wants to drop and make sure it isn't just a large, rare species and check for any notes
-
-
-#a filter script to look at carapaces easier:
-carap_test <- mes_data_long_rev1_IQR_all %>% 
-  filter(drop.both == "yes" & Structure == "car_len_um" & (Taxa == "Chydorus brevilabris" | Taxa == "Eubosmina coregoni" | Taxa == "Bosmina longirostris"))
+#great, now go through the ones it wants to drop and make sure it looks really far away from the rest of the data
 
 #manually reassign where needed:
-mes_data_long_rev1_IQR_all$drop.final <- case_when(
-  mes_data_long_rev1_IQR_all$Structure == "ant_len_um" ~ "no",  #don't drop any of the super long antennules - I know there are times when there were a few ants much longer than the others and none of them are outside the realm of possibility, just a skewed distribution
-  mes_data_long_rev1_IQR_all$Remain.Number == "Belle_1_266" ~ "no", #just a skewed but continuous distribution at lake level
-  mes_data_long_rev1_IQR_all$Remain.Number == "LOWMuskey_1_44" ~ "no", #lots of big mucros in this lake and this one is not that far from 2nd biggest
-  mes_data_long_rev1_IQR_all$Structure == "car_len_um" & (mes_data_long_rev1_IQR_all$Taxa != "Chydorus brevilabris"  & mes_data_long_rev1_IQR_all$Taxa != "Bosmina longirostris") ~ "no", #big carapaces are okay as long as they are not the two common small taxa - letting EUbosmina through because there are enough of them in the 400-500 range and I know they can get bigger so those are believable just rare
-  mes_data_long_rev1_IQR_all$Structure == "carap.div.mucro" ~ "no", #not using the carap to mucro ratio to decide anything since the carapaces and mucros seem mostly in reasonable ranges
-  TRUE ~ mes_data_long_rev1_IQR_all$drop.both)
+#changing them most back to don't drop because nothing was super egregious and no doubt it was wrong, there are some outliers but they are plausible so leaving them in
+mes_long_complete_rev_IQR$drop.final <- case_when(
+  mes_long_complete_rev_IQR$Structure == "chy_car_len_um" ~ "no", #all chydorid carapaces okay
+  mes_long_complete_rev_IQR$Structure == "bos_car_len_um" ~ "no", #all bosminid carapaces okay
+  mes_long_complete_rev_IQR$Structure == "muc_len_um" & mes_long_complete_rev_IQR$LakeName != "Leech" & mes_long_complete_rev_IQR$LakeName != "Josephine" ~ "no", #The leech and josephine mucros have to be a mistake, but for other lakes they are close enough to leave
+  mes_long_complete_rev_IQR$Structure == "carap.div.mucro" ~ "no", #not using the carap to mucro ratio to decide anything but did check they are reasonable and looks okay. Probably some mistakes but can't be sure
+  mes_long_complete_rev_IQR$Structure == "ant_len_um" ~ "no", #there are enough really big ones that I can't justify getting rid of them - very likely these are objective mistakes or misIDed eubosmina but unfortunately have to keep them
+  mes_long_complete_rev_IQR$Structure == "ant_seg" ~ "no",#nothing outrageous here  
+  TRUE ~ mes_long_complete_rev_IQR$drop.both)
+#note: no mucro segments flagged
+#also flag the mucro/carapace ratios for the mucro lengths we are dropping
+#get a list of those remain numbers:
+muc.drop <- mes_long_complete_rev_IQR %>% 
+  filter(drop.final == "yes") %>% 
+  distinct(Remain.Number)
+#apply to the carapace/mucro ratios
+mes_long_complete_rev_IQR$drop.final <- case_when(
+  mes_long_complete_rev_IQR$Structure == "carap.div.mucro" & mes_long_complete_rev_IQR$Remain.Number %in% muc.drop$Remain.Number ~ "yes",
+  TRUE ~ mes_long_complete_rev_IQR$drop.final)
+
+#notes on dropping Leech and Josephine long mucros: - 
+#dividing those measurements by 2 puts them in exactly the range of the rest of the mucro measurements for their lake, which suggests the incorrect objective was selected (eg. 40x instead of 20x)
+#they are also all in similar remain number range so it happened consecutively
 
 #drop the measurements where needed, get rid of all the extra columns
-mes_data_long_clean <- mes_data_long_rev1_IQR_all %>% 
+mes_data_long_clean <- mes_long_complete_rev_IQR %>% 
   filter(drop.final != "yes") %>% 
-  filter(Structure != "carap.div.mucro") %>% 
   select(LakeName, IDed.by, Remain.Number, Remain.Type, Taxa, Notes, Structure, Measurement)
 
 #pivot wider for where that's useful
 mes_data_wide_clean <- mes_data_long_clean %>% 
   pivot_wider(names_from = Structure, values_from = Measurement)
 
+#double check we only have carapace/mucro ratios where we have nonNA carapace and mucro measurements
+test <- mes_data_wide_clean %>% 
+  filter(!is.na(carap.div.mucro) & (is.na(bos_car_len_um) | is.na(muc_len_um)))
+#good
+
 #remove all the datasets getting up to this point and just keep cleaned data
-rm(carap_test, IQR_by_structure, IQR_by_structure_lake, IQR_data, IQR_lake, mes_data, mes_data_long, mes_data_long_rev1, mes_data_long_rev1_IQR,
-   mes_data_long_rev1_IQR_all, mes_data_long_rev1_IQR_lake, mes_data_rename, mes_data_rename_rev1, i, IQR, j, k, lower, upper, n, Q1, Q3)
+rm(test, IQR_by_structure, hist_by_lake, hist_by_lake2, IQR_by_structure_lake, IQR_data, IQR_lake, mes_data, mes_data_long, mes_data_rename, lake_count_by_structure_taxa,
+   mes_long_complete, mes_long_complete_rev, mes_long_complete_rev_IQR, mes_long_complete_rev_IQR_temp, muc.drop, plot_data, i, IQR, j, k, lower, upper, n, Q1, Q3)
+
+
+#Exploratory plots and correlations------------------------
+
+#make new boxplots with the cleaned data
+length_boxplots_no_ouliers <- ggplot(data = mes_data_long_clean, aes(x = LakeName, y = Measurement))+
+  geom_boxplot()+
+  facet_wrap(vars(Structure), scales = "free")+
+  theme_classic()+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+length_boxplots_no_ouliers 
+
+length_boxplots_no_ouliers_lakesgrouped <- ggplot(data = mes_data_long_clean, aes(x = Structure, y = Measurement))+
+  geom_boxplot()+
+  theme_classic()+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+length_boxplots_no_ouliers_lakesgrouped 
+
 
 #try plotting length vs segments for antennules and mucros
-ggplot(data = mes_data_wide_clean, aes(x = muc_len_um, y = muc_seg))+
+mucro_len_seg <- ggplot(data = mes_data_wide_clean, aes(x = muc_len_um, y = muc_seg))+
   geom_point()+
   geom_smooth(method = "lm")+
   theme_classic()
+mucro_len_seg
 #there is a relationship between mucro length and segments but so much variation it would be hard to use/predict
 #how correlated are they?
 cor(mes_data_wide_clean$muc_len_um, mes_data_wide_clean$muc_seg, use = "complete.obs")
-#cor = 0.79 - so they are correlated, might be confounding and should choose one
+#cor = 0.78 - so they are correlated, might be confounding and should choose one
 #what would the R2 be for a linear model (how much variation in segments does the length explain?)
 mucro_lm <- lm(muc_seg ~ muc_len_um, data = mes_data_wide_clean)
 summary(mucro_lm)
-#R2 = 0.62 - so explains quite a bit of variation too
+#R2 = 0.61 - so explains quite a bit of variation too
 
-ggplot(data = subset(mes_data_wide_clean, !is.na(ant_len_um) & !is.na(ant_seg)), aes(x = ant_len_um, y = ant_seg, color = Taxa))+
+ant_len_seg <- ggplot(data = subset(mes_data_wide_clean, !is.na(ant_len_um) & !is.na(ant_seg)), aes(x = ant_len_um, y = ant_seg))+
   geom_point()+
   geom_smooth(method = "lm")+
   theme_classic()
-#definitely see longer antennules have more segments but lots of variation
-#eubosmina have longer antennules but only a few more segments - must elongate segments instead of growing a lot more
+ant_len_seg
+#gets to a point where longer antennules don't have have more segments
 #outliers definitely pull the bosmina line - I wonder if this is an ID issue for the super long bos ants?
 #how correlated are they?
 cor(mes_data_wide_clean$ant_len_um, mes_data_wide_clean$ant_seg, use = "complete.obs")
-#cor = 0.84 - so they are correlated, might be confounding and should choose one
+#cor = 0.74 - so they are correlated, might be confounding and should choose one
 ant_lm <- lm(ant_seg ~ ant_len_um, data = mes_data_wide_clean)
 summary(ant_lm)
-#R2 = 0.70 - so explains quite a bit of variation too
+#R2 = 0.54 - so explains not a ton of variation
+
+#what if I restrict this to antennules 180 um or shorter? - visual breakpoint
+short_ant_subset <- mes_data_wide_clean %>% 
+  filter(!is.na(ant_len_um) & !is.na(ant_seg) & ant_len_um < 180)
+ant_len_seg_small <- ggplot(data = short_ant_subset, aes(x = ant_len_um, y = ant_seg))+
+  geom_point()+
+  geom_smooth(method = "lm")+
+  theme_classic()
+ant_len_seg_small
+#much more linear relationship here when I only include the shorter ones
+#how correlated are they?
+cor(short_ant_subset$ant_len_um, short_ant_subset$ant_seg, use = "complete.obs")
+#cor = 0.72 - so actually slightly less correlated, interesting
+ant_lm <- lm(ant_seg ~ ant_len_um, data = short_ant_subset)
+summary(ant_lm)
+#R2 = 0.52 - so explains not a ton of variation
+#noise is stil overcoming this
 
 
-#make boxplot of each structure by lake
-ggplot(data = mes_data_long_clean, aes(x = LakeName, y = Measurement))+
-  geom_boxplot()+
-  facet_wrap(vars(Structure), scales = "free")+
-  labs(title = "Mean")+
-  theme_classic()+
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+
 
 
 
@@ -529,35 +511,6 @@ ggplot(data = lake_structure_means, aes(x = mean, y = top20_mean))+
 
 #SELECTED MEASUREMENTS---------------------------
 
-#TAKE A STEP BACK - I THINK WE CAN ONLY USE MEASUREMENTS WHERE WE HAVE DATA FOR ALL LAKES:
-#what do we have data from all lakes for:
-lake_count_by_structure_taxa <- mes_data_long_clean %>% 
-  group_by(Structure, Taxa) %>% 
-  summarize(lake_count = length(unique(LakeName)),
-            .groups = "drop")
-#37 total lakes
-#data for all lakes for all Bosmina longirostris metrics
-#All but Sant Point for chydorus brevilabris
-#Focus on these
-
-#isolate these
-mes_long_complete <- mes_data_long_clean %>% 
-  filter(Taxa == "Bosmina longirostris" | Taxa == "Chydorus brevilabris") %>% 
-  mutate(Structure = case_when(
-    Taxa == "Bosmina longirostris" & Structure == "car_len_um" ~ "bos_car_len_um",
-    Taxa == "Chydorus brevilabris" & Structure == "car_len_um" ~ "chy_car_len_um",
-    TRUE ~ Structure
-  ))
-
-#make boxplots of these - and save to show to Adam
-length_boxplots <- ggplot(data = mes_long_complete, aes(x = LakeName, y = Measurement))+
-  geom_boxplot()+
-  facet_wrap(vars(Structure), scales = "free")+
-  theme_classic()+
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
-length_boxplots
-
-#ggsave(filename = "Structure_Length_Boxplots.png", plot = length_boxplots, width = 12, height = 8, units = "in", dpi = 600)
 
 
 #summarize the mean and top20 mean for these 6 measurements
@@ -757,3 +710,338 @@ ggplot(m.means,aes(y=LakeName,x=VarMean))+
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#OLD CODE FOR QAQC FROM BEFORE I ISOLATED JUST THE MEASUREMENTS WE CAN USE----------------
+#saved here in case I want to reuse pieces of this or investigate measurements of other structures
+#Never totally finished the outlier checks here because I realized it was mostly irrelevant
+
+#histograms of each structure to look for outliers
+ggplot(data = mes_data_long, aes(x = Measurement, fill = IDed.by))+
+  facet_wrap(vars(Structure), scales = "free")+
+  geom_histogram()+
+  theme_classic()
+
+#histograms of each structure by lake
+hist_by_lake <- list()
+
+for (i in unique(mes_data_long$Structure)){
+  plot_data <- mes_data_long %>% 
+    filter(Structure == i)
+  
+  hist_by_lake[[i]] <- ggplot(data = plot_data, aes(x = Measurement, fill = IDed.by))+
+    facet_wrap(vars(LakeName), scales = "free")+
+    geom_histogram()+
+    theme_classic()+
+    labs(title = i)
+}
+
+#problems:
+#definitely need to fix
+#LOWMuskty_1_42 Antennule segment = 137, ant length = 14 - need to switch these
+#Tenmile_1_176 Antennule segment = 67, no ant length - move 67 to ant.length 
+#Josephine_1_231 both mucro length and segment count listed as 33 - change segment count to NA
+#Silver_1_38 carap length = 43 and mucro length = 319 - need to switch there
+#silver_1_65 the mucro is so much shorter than the carapace and there's a note saying not sure if its actually a mucro - delete this one
+
+#maybe fix depending on outlier analysis
+#There are 6 Leech mucros that are VERY long, some as long or longer than carapace length... lets delete these because they look like outliers and all happened around the same remain number - Adele probably forgot to select correct objective in microscope software
+#lets say the carapace has to be at least 1.5x times longer than the carapace to be considered actual data - there is a breakpoint in the data here, and mucro definitely can't be longer than carapace
+
+#checked and okay
+#RedL_1_069 is very large carapace but its real, Erin left a note
+#other big carapaces also look okay, they are species that are known to be large
+#very small carapaces are also okay, they are all small species
+#claw lengths all look okay
+
+#Make changes that need to happen for sure:
+mes_data_rename_rev1 <- mes_data_rename %>% 
+  mutate(ant_len_um = case_when(
+    Remain.Number == "LOWMuskey_1_42" ~ 137,
+    Remain.Number == "Tenmile_1_176" ~ 67,
+    TRUE ~ ant_len_um),
+    
+    ant_seg = case_when(
+      Remain.Number == "LOWMuskey_1_42" ~ 14,
+      Remain.Number == "Tenmile_1_176" ~ NA,
+      TRUE ~ ant_seg),
+    
+    muc_seg = case_when(
+      Remain.Number == "Josephine_1_231" ~ NA,
+      Remain.Number == "silver_1_65" ~ NA,
+      TRUE ~ muc_seg),
+    
+    muc_len_um = case_when(
+      Remain.Number == "Silver_1_38" ~ 43,
+      Remain.Number == "silver_1_65" ~ NA,
+      TRUE ~ muc_len_um),
+    
+    car_len_um = case_when(
+      Remain.Number == "Silver_1_38" ~ 319,
+      TRUE ~ car_len_um),
+  )
+
+
+#pivot longer with the corrections in it
+mes_data_long_rev1 <- mes_data_rename_rev1 %>% 
+  pivot_longer(cols = c(car_len_um, muc_len_um, muc_seg, ant_len_um, ant_seg, claw_len_um, carap.div.mucro), names_to = "Structure", values_to = "Measurement") %>% 
+  filter(!is.na(Measurement))
+
+
+#histograms of each structure to look for outliers
+ggplot(data = mes_data_long_rev1, aes(x = Measurement, fill = IDed.by))+
+  facet_wrap(vars(Structure), scales = "free")+
+  geom_histogram()+
+  theme_classic()
+#looking better
+
+
+#if we pull out outliers with the interquartile range method from each structure distribution
+#remove points that are 1.5IQR below Q1 or 1.5IQR above Q3
+
+#calculate interquartile ranges by structure
+n <- length(unique(mes_data_long_rev1$Structure))
+
+IQR_by_structure <- data.frame(
+  Structure = character(n),
+  Q1.general = numeric(n),
+  Q3.general = numeric(n),
+  IQR.general = numeric(n),
+  lower_limit.general = numeric(n),
+  upper_limit.general = numeric(n)
+)
+
+j <- 1
+
+for (i in unique(mes_data_long_rev1$Structure)){
+  #isolate structure
+  IQR_data <- mes_data_long %>% 
+    filter(Structure == i)
+  
+  #calculations
+  Q1 <- quantile(IQR_data$Measurement, probs = 0.25, na.rm = TRUE)
+  Q3 <- quantile(IQR_data$Measurement, probs = 0.75, na.rm = TRUE)
+  IQR <- Q3-Q1
+  lower <- Q1 - (1.5*IQR)
+  upper <- Q3 + (1.5*IQR)
+  
+  #fill in data frame
+  IQR_by_structure$Structure[j] <- i
+  IQR_by_structure$Q1.general[j] <- Q1
+  IQR_by_structure$Q3.general[j] <- Q3
+  IQR_by_structure$IQR.general[j] <- IQR
+  IQR_by_structure$lower_limit.general[j] <- lower
+  IQR_by_structure$upper_limit.general[j] <- upper
+  
+  j <- j+1
+  
+}
+
+#join these calculations to the measurement data and create a categorical metric for dropping or not
+mes_data_long_rev1_IQR <- left_join(mes_data_long_rev1, IQR_by_structure, by = "Structure") %>% 
+  mutate(drop.general = ifelse(Measurement < upper_limit.general & Measurement > lower_limit.general, "no", "yes"))
+
+#plot with vertical lines and colors for dropping
+ggplot(data = mes_data_long_rev1_IQR, aes(x = Measurement, fill = drop.general))+
+  facet_wrap(vars(Structure), scales = "free")+
+  geom_histogram()+
+  geom_vline(aes(xintercept = Q1.general), color = "blue")+
+  geom_vline(aes(xintercept = Q3.general), color = "blue")+
+  geom_vline(aes(xintercept = upper_limit.general), color = "red")+
+  geom_vline(aes(xintercept = lower_limit.general), color = "red")+
+  theme_classic()
+
+#histograms of each structure by lake
+hist_by_lake2 <- list()
+
+for (i in unique(mes_data_long_rev1_IQR$Structure)){
+  plot_data <- mes_data_long_rev1_IQR %>% 
+    filter(Structure == i)
+  
+  hist_by_lake2[[i]] <- ggplot(data = plot_data, aes(x = Measurement, fill = drop.general))+
+    facet_wrap(vars(LakeName), scales = "free")+
+    geom_histogram()+
+    theme_classic()+
+    geom_vline(aes(xintercept = Q1.general), color = "blue")+
+    geom_vline(aes(xintercept = Q3.general), color = "blue")+
+    geom_vline(aes(xintercept = upper_limit.general), color = "red")+
+    geom_vline(aes(xintercept = lower_limit.general), color = "red")+
+    labs(title = i)
+}
+
+
+#All these really need to be done by lake
+#quartiles are not representative of all lakes... so telling me to drop things that are outliers on the whole but just on edge of distribution for that lake
+
+#calculate interquartile ranges by structure by lake
+n <- length(unique(mes_data_long_rev1$Structure)) * length(unique(mes_data_long_rev1$LakeName))
+
+IQR_by_structure_lake <- data.frame(
+  LakeName = character(n),
+  Structure = character(n),
+  Q1.lake = numeric(n),
+  Q3.lake = numeric(n),
+  IQR.lake = numeric(n),
+  lower_limit.lake = numeric(n),
+  upper_limit.lake = numeric(n)
+)
+
+j <- 1
+
+for (k in unique(mes_data_long_rev1$LakeName)){
+  
+  IQR_lake <- mes_data_long_rev1 %>%
+    filter(LakeName == k)
+  
+  for (i in unique(IQR_lake$Structure)){
+    #isolate structure
+    IQR_data <- IQR_lake %>%
+      filter(Structure == i)
+    
+    #calculations
+    Q1 <- quantile(IQR_data$Measurement, probs = 0.25, na.rm = TRUE)
+    Q3 <- quantile(IQR_data$Measurement, probs = 0.75, na.rm = TRUE)
+    IQR <- Q3-Q1
+    lower <- Q1 - (1.5*IQR)
+    upper <- Q3 + (1.5*IQR)
+    
+    #fill in data frame
+    IQR_by_structure_lake$LakeName[j] <- k
+    IQR_by_structure_lake$Structure[j] <- i
+    IQR_by_structure_lake$Q1.lake[j] <- Q1
+    IQR_by_structure_lake$Q3.lake[j] <- Q3
+    IQR_by_structure_lake$IQR.lake[j] <- IQR
+    IQR_by_structure_lake$lower_limit.lake[j] <- lower
+    IQR_by_structure_lake$upper_limit.lake[j] <- upper
+    
+    j <- j+1
+    
+  }
+}
+
+
+#join these calculations to the measurement data and create a categorical metric for dropping or not
+mes_data_long_rev1_IQR_lake <- left_join(mes_data_long_rev1, IQR_by_structure_lake, by = c("LakeName", "Structure")) %>%
+  mutate(drop.lake = ifelse(Measurement < upper_limit.lake & Measurement > lower_limit.lake, "no", "yes"))
+
+#plot with vertical lines and colors for dropping - this is uninterpretable with all the different quartiles
+ggplot(data = mes_data_long_rev1_IQR_lake, aes(x = Measurement, fill = drop.lake))+
+  facet_wrap(vars(Structure), scales = "free")+
+  geom_histogram()+
+  geom_vline(aes(xintercept = Q1.lake), color = "blue")+
+  geom_vline(aes(xintercept = Q3.lake), color = "blue")+
+  geom_vline(aes(xintercept = upper_limit.lake), color = "red")+
+  geom_vline(aes(xintercept = lower_limit.lake), color = "red")+
+  theme_classic()
+
+#histograms of each structure by lake
+hist_by_lake3 <- list()
+
+for (i in unique(mes_data_long_rev1_IQR_lake$Structure)){
+  plot_data <- mes_data_long_rev1_IQR_lake %>%
+    filter(Structure == i)
+  
+  hist_by_lake3[[i]] <- ggplot(data = plot_data, aes(x = Measurement, fill = drop.lake))+
+    facet_wrap(vars(LakeName), scales = "free")+
+    geom_histogram()+
+    theme_classic()+
+    geom_vline(aes(xintercept = Q1.lake), color = "blue")+
+    geom_vline(aes(xintercept = Q3.lake), color = "blue")+
+    geom_vline(aes(xintercept = upper_limit.lake), color = "red")+
+    geom_vline(aes(xintercept = lower_limit.lake), color = "red")+
+    labs(title = i)
+}
+
+
+#okay actually now doing this I feel like it's too restrictive
+#telling me to drop too much, maybe including species would make it make more sense but doesn't feel necessary and hard to deal with rare species because not enough data
+#I know from counting there are really big and really small remains in the samples, and I'm targeting measurement error, not the true biological outliers
+#Therefore, I am looking to filter out the biological impossibilities, so going back to the aggregated cutoffs
+#I will hand-evaluate each one to make sure it's not a large species or a skewed but plausible distribution for a specific lake that should actually be kept, also checking notes
+
+#HERE'S AN IDEA:
+#to be considered an outlier, it has to be outside the 1.5IQR limits for the data across all lakes AND outside the lake-specific 1.5IQR
+#this would let a skewed or generally large/small lake-specific distribution "save" points that are not odd for that specific lake
+#Then individually look at each one designated to drop because Adam said to be careful and only drop things that are truly outrageous and MUST be measurement errors - generally err on the side of keep things in
+
+#combine the info on both ranges together
+mes_data_long_rev1_IQR_all <- left_join(mes_data_long_rev1_IQR, IQR_by_structure_lake, by = c("LakeName", "Structure"))%>%
+  mutate(drop.lake = ifelse(Measurement < upper_limit.lake & Measurement > lower_limit.lake, "no", "yes")) %>% 
+  mutate(drop.both = case_when(
+    drop.lake == "yes" & drop.general == "yes" ~ "yes",
+    drop.lake == "yes" & drop.general == "no" ~ "lake only",
+    drop.lake == "no" & drop.general == "yes" ~ "gen only",
+    drop.lake == "no" & drop.general == "no" ~ "no")
+  )
+
+#plot this and color by the drop type
+ggplot(data = mes_data_long_rev1_IQR_all, aes(x = Measurement, fill = drop.both))+
+  facet_wrap(vars(Structure), scales = "free")+
+  geom_histogram()+
+  geom_vline(aes(xintercept = Q1.general), color = "blue")+
+  geom_vline(aes(xintercept = Q3.general), color = "blue")+
+  geom_vline(aes(xintercept = upper_limit.general), color = "red")+
+  geom_vline(aes(xintercept = lower_limit.general), color = "red")+
+  theme_classic()
+
+#histograms of each structure by lake
+hist_by_lake4 <- list()
+
+for (i in unique(mes_data_long_rev1_IQR_all$Structure)){
+  plot_data <- mes_data_long_rev1_IQR_all %>% 
+    filter(Structure == i)
+  
+  hist_by_lake4[[i]] <- ggplot(data = plot_data, aes(x = Measurement, fill = Taxa))+
+    facet_wrap(vars(LakeName), scales = "free")+
+    geom_histogram()+
+    theme_classic()+
+    geom_vline(aes(xintercept = Q1.general), color = "blue")+
+    geom_vline(aes(xintercept = Q3.general), color = "blue")+
+    geom_vline(aes(xintercept = upper_limit.general), color = "red")+
+    geom_vline(aes(xintercept = lower_limit.general), color = "red")+
+    geom_vline(aes(xintercept = Q1.lake), color = "purple")+
+    geom_vline(aes(xintercept = Q3.lake), color = "purple")+
+    geom_vline(aes(xintercept = upper_limit.lake), color = "orange")+
+    geom_vline(aes(xintercept = lower_limit.lake), color = "orange")+
+    labs(title = i)
+}
+
+
+#great, now go through the ones it wants to drop and make sure it isn't just a large, rare species and check for any notes
+
+
+#a filter script to look at carapaces easier:
+carap_test <- mes_data_long_rev1_IQR_all %>% 
+  filter(drop.both == "yes" & Structure == "car_len_um" & (Taxa == "Chydorus brevilabris" | Taxa == "Eubosmina coregoni" | Taxa == "Bosmina longirostris"))
+
+#manually reassign where needed:
+mes_data_long_rev1_IQR_all$drop.final <- case_when(
+  mes_data_long_rev1_IQR_all$Structure == "ant_len_um" ~ "no",  #don't drop any of the super long antennules - I know there are times when there were a few ants much longer than the others and none of them are outside the realm of possibility, just a skewed distribution
+  mes_data_long_rev1_IQR_all$Remain.Number == "Belle_1_266" ~ "no", #just a skewed but continuous distribution at lake level
+  mes_data_long_rev1_IQR_all$Structure == "muc_len_um" ~ "no", #only totally outrageous mucro lengths are in Leech - and maybe Josephine, will return to this compared to their carap lengths
+  mes_data_long_rev1_IQR_all$Structure == "car_len_um" ~ "no", #I looked at all flagged carapaces and they are all plausible for their species and their lake. Nothing so obvious I feel comfortable dropping it
+  mes_data_long_rev1_IQR_all$Structure == "carap.div.mucro" ~ "no", #not using the carap to mucro ratio to decide anything since the carapaces and mucros seem mostly in reasonable ranges
+  TRUE ~ mes_data_long_rev1_IQR_all$drop.both)
+#note: no mucro segments flagged
+
+#drop the measurements where needed, get rid of all the extra columns
+mes_data_long_clean <- mes_data_long_rev1_IQR_all %>% 
+  filter(drop.final != "yes") %>% 
+  filter(Structure != "carap.div.mucro") %>% 
+  select(LakeName, IDed.by, Remain.Number, Remain.Type, Taxa, Notes, Structure, Measurement)
