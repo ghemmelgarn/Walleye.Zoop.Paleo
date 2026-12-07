@@ -441,6 +441,14 @@ mean_v_quart_mean
 #ggsave(filename = "Measurement_mean_v_75thQuart_mean.png", plot = mean_v_quart_mean, width = 12, height = 8, units = "in", dpi = 600)
 
 
+#format the structure length means in a way that makes sense to join other metrics too
+#used AI to help me make this complicated pivot code, then double checked it worked as intended
+metrics1 <- lake_structure_means %>% 
+  select(-q75) %>% 
+  rename_with(~ paste0(.x, "_value"), c(mean, top25_mean)) %>% 
+  pivot_longer(cols = starts_with(c("mean", "top25_mean")), names_to = c("metric", ".value"), names_pattern = "^(.*)_(value|n)$")
+
+
 #SAMPLE SIZES-------------
 
 #make a plot of how much data we have (Korosi et al. 2013 suggest at least 35 per interval)
@@ -485,6 +493,13 @@ summary(mucro_lm_lake)
 #R2 = 0.58
 #so relationships within a lake are more similar that lumping them all
 
+#let lake interact with carapace length
+mucro_lm_lake_fixed_interaction <- lm(muc_len_um ~ bos_car_len_um_scale * LakeName, data = mes_data_wide_clean)
+summary(mucro_lm_lake_fixed_interaction)
+#R2 = 0.60 - only a modest improvement
+#so biggest difference is in intercepts, not slopes
+
+
 #do this with a random intercept structure by lake
 mucro_lm_lake_rand_int <- lmer(muc_len_um ~ bos_car_len_um_scale + (1|LakeName), data = mes_data_wide_clean)
 summary(mucro_lm_lake_rand_int)
@@ -494,7 +509,7 @@ mucro_lm_lake_rand_int_slope <- lmer(muc_len_um ~ bos_car_len_um_scale + (1 + bo
 summary(mucro_lm_lake_rand_int_slope)
 
 #compare the three models
-anova(mucro_lm_lake_rand_int_slope, mucro_lm_lake_rand_int, mucro_lm_lake, mucro_lm)
+anova(mucro_lm_lake_rand_int_slope, mucro_lm_lake_rand_int, mucro_lm_lake_fixed_interaction, mucro_lm_lake, mucro_lm)
 #okay so best model based on AIC is using lake as fixed effect but I really should have it as a random effect
 #random slope and intercept best for AIC but random intercpet best for BIC
 #doesn't really matter, the big thing here is including lake CONSISTENTLY RESULTS IN A HUGE IMPROVEMENT
@@ -507,20 +522,49 @@ mucro_carap_lake <- ggplot(data = mes_data_wide_clean, aes(x = bos_car_len_um, y
   theme(legend.position = "none")+
   labs(title = "B. longirostris carapace length vs. mucro length, colored by lake")
 mucro_carap_lake
-#ggsave(filename = "Carapace_v_mucro_length_by_lake.png", plot = mucro_carap_lake, width = 12, height = 8, units = "in", dpi = 600)
+#ggsave(filename = "Carapace_v_mucro_length_by_lake_color.png", plot = mucro_carap_lake, width = 12, height = 8, units = "in", dpi = 600)
 
-##FOLLOWING WHAT ARMSTRONG et al. 2025 did -----
+#again by lake but facet wrap it
+mucro_carap_lake_facet <- ggplot(data = mes_data_wide_clean, aes(x = bos_car_len_um, y = muc_len_um))+
+  geom_point()+
+  geom_smooth(method = "lm")+ 
+  facet_wrap(vars(LakeName))+
+  theme_classic()+
+  theme(legend.position = "none")+
+  labs(title = "B. longirostris carapace length vs. mucro length")
+mucro_carap_lake_facet
+#ggsave(filename = "Carapace_v_mucro_length_by_lake_facet.png", plot = mucro_carap_lake_facet, width = 12, height = 8, units = "in", dpi = 600)
+
+
+##ARMSTRONG et al. 2025 method -----
+#"We present a simple statistical approach to  improve the use of measurements from sedimentary Bosmina spp. remains by adjusting for the confounding influence of carapace length (as a proxy for body size)."
+#they mention they had two lakes where mucro lengths decreased with carapace size - two of mine also do that (Medicine and Tenmile)
+#"For each sediment core, modelling mucro length as a function of carapace length and sample interval explained significantly more variation than modelling either of the predictors individually."
+#"To improve visualization of temporal trends, we modelled mucro lengths and 95% confidence intervals for each sediment-core interval while holding carapace length constant."
+
+#note that when they do this for long cores, they build a core-specific ancova model for each lake, and the categorical variable is the depth section
+#does this mean I should do a separate linear model for each lake here instead of replacing depth with lakename?
 
 #prepare my data for their code:
-mdat <- mes_wide_complete %>% 
+mdat <- mes_data_wide_clean %>% 
   rename(Mucro = muc_len_um,
          Carapace = bos_car_len_um) %>% 
   mutate(LakeName = as.factor(LakeName)) %>% 
   filter(!is.na(Mucro) & !is.na(Carapace))
 
+#they log-transformed, I want to visualize log transforming my data:
+mucro_carap_lake_facet_log <- ggplot(data = mes_data_wide_clean, aes(x = log(bos_car_len_um), y = log(muc_len_um)))+
+  geom_point()+
+  geom_smooth(method = "lm")+ 
+  facet_wrap(vars(LakeName))+
+  theme_classic()+
+  theme(legend.position = "none")+
+  labs(title = "B. longirostris carapace length vs. mucro length (log log transform)")
+mucro_carap_lake_facet_log
+#doesn't seem to make a big difference visually but probably good to stick to their methods
 
-#use their code (slightly modified - used LakeName instead of Depth because not doing a long core)
-#NEED TO TROUBLESHOOT THIS CODE - issue might be because lakename can't be numeric
+
+#use their code (slightly modified - used LakeName instead of Depth because not doing a long core and did an interaction linear model instead of ancova)
 
 ##Script written by Isaac Armstrong and Abbie Jones## 
 
@@ -538,19 +582,24 @@ require(dplyr)
 
 ## Modelling ##
 
-mod <- lm(log(Mucro)~log(Carapace)+LakeName, data=mdat)
-#This model does an ANCOVA (response variable ~ continuous variable + factor variable)
+#Grace changed this to an interaction to let each lake have it's own slope and intercept, since we are doing one model for 36 lakes and I know the slopes vary
+#example was set up to do one ancova per long core, but that's not what I am doing here
+mod <- lm(log(Mucro)~log(Carapace)*LakeName, data=mdat)
 summary(mod) #Keep in mind we aren't necessarily looking to assess significance of terms, but to better visualize them 
+#my adjusted R2 is 0.57, theirs for each core were mostly between 0.07 and 0.32 with an outlier of 0.72
 
 #Predicting marginal means for each depth interval
 m.predict <- ggpredict(mod, terms=c("LakeName")) #This uses the model above to predict mucro length for each depth with carapace size held constant.
 pred.mucro <- m.predict$predicted
+#what carapace length is this predicting for? 
+attr(m.predict, "constant.values") 
+#228.5 um - this is the mean across all the data and works because it is within range for all the lakes. Works fine
 
 #Now, collates the predicted values into a data frame:
 mod.pred <- as.data.frame(pred.mucro)
 mod.pred$lowCI <- m.predict$conf.low #Append low 95% confidence interval.
 mod.pred$highCI <- m.predict$conf.high #Append high 95% confidence interval.
-mod.pred$depth <- m.predict$x #Append x-value (Depth).
+mod.pred$LakeName <- m.predict$x #Append x-value (Depth).
 #Mod.pred is now a data frame with marginal effect mean (modeled mucro lengths) and confidence intervals.
 
 
@@ -577,66 +626,66 @@ write.csv(mod.pred,"bosmina_example_modelled_mucros.csv")
 
 
 ## OPTIONAL: ploting  the data ##
+#Grace modified this plot because I have separate lakes, not a long core right now
 
 require(ggplot2)
-require(tidypaleo) #help ggplot2 for stratigraphies
 
-ggplot(mod.pred,aes(x=pred.mucro,y=depth))+
-  geom_lineh()+ 
-  geom_linerange(aes(xmin=lowCI,xmax=highCI))+
-  geom_point(aes(shape=`Sample n`),size=3)+
-  scale_shape_manual(values=c(1,16))+
-  scale_y_reverse()+
-  labs(x="Modelled mucro length (um)",y="Midpoint depth (cm)")+
-  theme(panel.grid=element_blank(),
-        panel.border = element_rect(colour = "black", fill = NA, linetype = 1),
-        panel.background = element_rect(fill = "white"),
-        axis.text=element_text(size=12),
-        #legend.position="none", #uncomment this line to remove legend
+ggplot(mod.pred, aes(y = pred.mucro, x = reorder(LakeName, -pred.mucro)))+
+  geom_point(aes(shape = `Sample n`), size = 3)+
+  geom_errorbar(aes(ymin = lowCI, ymax = highCI), width = 0.5)+
+  scale_shape_manual(values = c(1,16))+
+  labs(y = "Modelled mucro length (um)", x ="Lake Name")+
+  theme_classic()+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+  
+#Now visualize how the data would look the standard way (just taking the means and standard deviations of raw mucro data)
+
+#Grace using her own method to calculate means and stabdard deviations of the mucro lengths without considering carapace length
+#different from what I calculated in previous sections because only using mucro lengths that have paired carapace length data to match the data that went into the model
+
+mean_mucro_by_lake <- mdat %>% 
+  group_by(LakeName) %>% 
+  summarize(
+    mean = mean(Mucro),
+    sd = sd(Mucro),
+    #calcualte 95% CIs to compare to the confidence intervals for the modeled data
+    n = sum(!is.na(Mucro)),
+    se = sd/sqrt(n),
+    upCI_lim = mean + (1.96*se),
+    lowCI_lim = mean - (1.96*se),
+    .groups = "drop"
   )
-
-
-#Now visualize how the data would look the standard way (just taking the means and standard deviations)
-
-#This establishes a function to calculate means and stdev
-sort_means <- function(y,d) {
   
-  loopdat <- data.frame(LakeName=as.numeric(0),VarMean=as.numeric(0),VarStd=as.numeric(0))
-  x <- data.frame(y,d)
-  
-  for (value in unique(x$d)) 
-  {
-    fun.data <- x[x$d == value,]
-    f.data.m <- mean(fun.data$y)
-    f.data.s <- sd(fun.data$y)
-    looprow <- c(value,f.data.m,f.data.s)
-    loopdat <- rbind(loopdat,looprow)
-  }
-  loopdat <- loopdat[-1,]
-  
-  return(loopdat)
-}
+#join to the predicted dataset
+mod.pred.raw <- left_join(mod.pred, mean_mucro_by_lake, by = "LakeName")
 
-#Using it to sort the means
-m.means <- sort_means(mdat$Mucro,mdat$LakeName)
-m.means$`Sample n` <- if_else(sample.size$SampleSize >= 35, ">= 35 ","< 35") 
+#plot predicted and raw means together for comparison
+ggplot(mod.pred.raw, aes(x = reorder(LakeName, -pred.mucro)))+
+  geom_point(aes(y = pred.mucro, shape = `Sample n`, color = "Modeled"), size = 3)+
+  geom_errorbar(aes(ymin = lowCI, ymax = highCI, color = "Modeled"), width = 0.8)+
+  geom_point(aes(y = mean, shape = `Sample n`, color = "Observed"), size = 3, position = position_nudge(x = -0.15))+
+  geom_errorbar(aes(ymin = lowCI_lim, ymax = upCI_lim, color = "Observed"), width = 0.8, position = position_nudge(x = -0.15))+
+  scale_shape_manual(values = c(1,16))+
+  scale_color_manual(name = "Estimate Type", values = c("Modeled" = "black", "Observed" = "#D55E00")) +
+  labs(y = "Modelled mucro length (um)", x ="Lake Name")+
+  theme_classic()+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
 
-#Plotting empirical data points 
-ggplot(m.means,aes(y=LakeName,x=VarMean))+
-  geom_point(aes(shape=`Sample n`),size=3)+
-  scale_shape_manual(values=c(1,16))+
-  geom_linerange(aes(xmin=VarMean-VarStd,xmax=VarMean+VarStd))+
-  geom_lineh()+
-  scale_y_reverse()+
-  labs(y="Midpoint depth (cm)",x="Mean mucro length (um)")+
-  theme(panel.grid=element_blank(),
-        panel.border = element_rect(colour = "black", fill = NA, linetype = 1),
-        panel.background = element_rect(fill = "white"),
-        axis.text=element_text(size=12),
-        # legend.position="none", #uncomment this line to remove legend
-  )
+#Okay this doesn't actually give me very different results, BUT in my actual raw mean data I also have mucros that don't have paired carapace lengths
 
 
+#format the same as other metric calculations for join
+mod.pred.join <- mod.pred %>% 
+  mutate(Structure = "muc_len_um",
+         metric = "mod_pred_carap_adjusted") %>% 
+  select(LakeName, Structure, metric, pred.mucro, samplesize) %>% 
+  rename(value = pred.mucro,
+         n = samplesize)
+
+
+#rowbind predicted value to the overall metric dataset
+metrics2 <- rbind(metrics1, mod.pred.join)
 
 
 
