@@ -140,7 +140,7 @@ ID_QAQC <- Sed_Data_Clean_Uncorrected_for_pairs_nodup %>%
 
 #To fix these ID problems identified above, run this code:
 Sed_Data_Clean_Uncorrected_for_pairs_QAQC <- Sed_Data_Clean_Uncorrected_for_pairs_nodup %>% 
-  mutate(Taxa = ifelse(((Remain.Type != "Headshield" & Remain.Type != "Carapace") & (Taxa == "Eubosmina coregoni" | Taxa == "Bosmina longirostris")), "Bosminid", 
+  mutate(Taxa = ifelse(((Remain.Type != "Headshield" & Remain.Type != "Carapace" & Remain.Type != "Ephippium") & (Taxa == "Eubosmina coregoni" | Taxa == "Bosmina longirostris")), "Bosminid", 
                  ifelse(((Remain.Type != "Postabdominal Claw" & Remain.Type != "Ephippium") & (Taxa == "Daphnia pulex complex" | Taxa == "Daphnia longispina complex")), "Daphnia sp.",
                         ifelse((Remain.Type == "Headshield" & (Taxa == "Acroperus harpae" | Taxa == "Camptocercus sp.")), "Camptocercus sp. or Acroperus sp.",
                                ifelse((Remain.Type == "Postabdomen (no claw)" & (Taxa == "Sida crystallina americana" | Taxa == "Holopedium sp.")), "Holopedium sp. or Sida crystallina americana",
