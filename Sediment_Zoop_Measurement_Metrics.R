@@ -6,6 +6,7 @@ library(tidyverse)
 library(ggplot2)
 library(lme4)
 library(lmerTest)
+library(GGally)
 
 
 #Read in data----
@@ -346,6 +347,21 @@ summary(mucro_lm)
 #save plot
 #ggsave(filename = "Mucro_length_v_segments.png", plot = mucro_len_seg, width = 8, height = 6, units = "in", dpi = 600)
 
+
+#model and plot mucros by lake
+mucro_len_seg_lake <- ggplot(data = mes_data_wide_clean, aes(x = muc_len_um, y = muc_seg))+
+  geom_point()+
+  facet_wrap(vars(LakeName))+
+  geom_smooth(method = "lm")+
+  theme_classic()
+mucro_len_seg_lake
+#ggsave(filename = "Mucro_length_v_segments_by_lake.png", plot = mucro_len_seg_lake, width = 12, height = 8, units = "in", dpi = 600)
+mucro_lm_lake <- lm(muc_seg ~ muc_len_um * LakeName, data = mes_data_wide_clean)
+summary(mucro_lm_lake)
+#adjusted R2 = 0.67 - slight improvement but not much
+
+
+#antennules
 ant_len_seg <- ggplot(data = subset(mes_data_wide_clean, !is.na(ant_len_um) & !is.na(ant_seg)), aes(x = ant_len_um, y = ant_seg))+
   geom_point()+
   geom_smooth(method = "lm")+
@@ -379,7 +395,23 @@ summary(ant_lm)
 #R2 = 0.52 - so explains not a ton of variation
 #noise is stil overcoming this
 
+#model and plot ants by lake
+ant_len_seg_lake <- ggplot(data = subset(mes_data_wide_clean, !is.na(ant_len_um) & !is.na(ant_seg)), aes(x = ant_len_um, y = ant_seg))+
+  geom_point()+
+  geom_smooth(method = "lm")+
+  facet_wrap(vars(LakeName))+
+  theme_classic()
+ant_len_seg_lake
+#ggsave(filename = "Ant_length_v_segments_by_lake.png", plot = ant_len_seg_lake, width = 12, height = 8, units = "in", dpi = 600)
+ant_lm_lake <- lm(ant_seg ~ ant_len_um * LakeName, data = mes_data_wide_clean)
+summary(ant_lm_lake)
+#adjusted R2 = 0.67 - funny this is the same as the mucros
 
+
+#list of suspiciously long antennules to look for photos or remain coordinates:
+long_ant_test <- mes_data_wide_clean %>% 
+  filter(!is.na(ant_len_um) & !is.na(ant_seg) & ant_len_um > 180)
+sort(unique(long_ant_test$Remain.Number))
 
 
 
@@ -496,7 +528,7 @@ summary(mucro_lm_lake)
 #let lake interact with carapace length
 mucro_lm_lake_fixed_interaction <- lm(muc_len_um ~ bos_car_len_um_scale * LakeName, data = mes_data_wide_clean)
 summary(mucro_lm_lake_fixed_interaction)
-#R2 = 0.60 - only a modest improvement
+#adjusted R2 = 0.57 - only a modest improvement
 #so biggest difference is in intercepts, not slopes
 
 
@@ -621,8 +653,6 @@ mod.pred$samplesize <- sample.size$SampleSize
 
 mod.pred$`Sample n` <- if_else(sample.size$SampleSize >= 35, ">= 35 ","< 35") #change accordingly to what your minimum is, so you can show intervals that did not meet minimum counts.
 
-#Save the data.
-write.csv(mod.pred,"bosmina_example_modelled_mucros.csv")
 
 
 ## OPTIONAL: ploting  the data ##
@@ -661,7 +691,7 @@ mean_mucro_by_lake <- mdat %>%
 mod.pred.raw <- left_join(mod.pred, mean_mucro_by_lake, by = "LakeName")
 
 #plot predicted and raw means together for comparison
-ggplot(mod.pred.raw, aes(x = reorder(LakeName, -pred.mucro)))+
+mucro_pred_v_raw <- ggplot(mod.pred.raw, aes(x = reorder(LakeName, -pred.mucro)))+
   geom_point(aes(y = pred.mucro, shape = `Sample n`, color = "Modeled"), size = 3)+
   geom_errorbar(aes(ymin = lowCI, ymax = highCI, color = "Modeled"), width = 0.8)+
   geom_point(aes(y = mean, shape = `Sample n`, color = "Observed"), size = 3, position = position_nudge(x = -0.15))+
@@ -671,6 +701,8 @@ ggplot(mod.pred.raw, aes(x = reorder(LakeName, -pred.mucro)))+
   labs(y = "Modelled mucro length (um)", x ="Lake Name")+
   theme_classic()+
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
+mucro_pred_v_raw
+#ggsave(filename = "Mucro_pred_v_raw.png", plot = mucro_pred_v_raw, width = 8, height = 6, units = "in", dpi = 600)
 
 #Okay this doesn't actually give me very different results, BUT in my actual raw mean data I also have mucros that don't have paired carapace lengths
 
@@ -691,6 +723,120 @@ metrics2 <- rbind(metrics1, mod.pred.join)
 
 
 
+##OTHER ALLOMETRY---------------------------
+
+
+
+
+
+#COMPARE METRICS TO WALLEYE CPUE-----------------------
+
+#read in fish data 
+fish <- read.csv("Data/Input/Sed_Lake_Fish_CPUE.csv")
+
+#select the most recent fish data year for each lake
+fish.recent <- fish %>% 
+  filter(lake_name != "Vermilion") %>% #this is just early data where I could not separate East/West
+  group_by(lake_name) %>% 
+  slice_max(order_by = year, n = 1) %>% 
+  ungroup()
+
+#rename lakes to match fish
+metrics2_rename <- metrics2 %>% 
+  mutate(lake_name = case_when(
+    LakeName == "BearHead" ~ "Bear Head",
+    LakeName == "BigCarn" ~ "Big Cormorant",
+    LakeName == "VermilionE" ~ "East Vermilion",
+    LakeName == "MilleLacs" ~ "Mille Lacs",
+    LakeName == "RedL" ~ "Red (Lower Red)",
+    LakeName == "RedU" ~ "Red (Upper Red)",
+    LakeName == "SandPoint" ~ "Sand Point",
+    LakeName == "Tenmile" ~ "Ten Mile",
+    LakeName == "VermilionW" ~ "West Vermilion",
+    LakeName == "WhiteBear" ~ "White Bear",
+    LakeName == "Winni" ~ "Winnibigoshish",
+    TRUE ~ LakeName
+  )) %>% 
+  relocate(lake_name, .after = LakeName) %>% 
+  select(-LakeName)
+#reformat the metrics to wide format
+metrics_wide <- metrics2_rename %>% 
+  mutate(full_metric = paste0(Structure, "_", metric)) %>% 
+  select(-n, -Structure, -metric) %>% 
+  pivot_wider(names_from = full_metric, values_from = value) 
+
+
+#look at pairwise comparisons of these
+mes_pairs <- ggpairs(select(metrics_wide_rename, -lake_name))
+mes_pairs
+#ggsave(filename = "Measurements_Pairwise_Comparisons.png", plot = mes_pairs, width = 12, height = 12, units = "in", dpi = 600)
+#there are DEFINITELY SOME correlations in here - ask Adam if I should get rid of those
+
+#join the fish and the measurement data
+mes_fish <- full_join(metrics_wide_rename, fish.recent, by = "lake_name")
+
+
+
+#do a multiple regression on walleye cpue
+wae.lm <- lm(walleye ~ ant_len_um_mean + ant_len_um_top25_mean + ant_seg_mean + ant_seg_top25_mean + 
+               bos_car_len_um_mean + bos_car_len_um_top25_mean + carap.div.mucro_mean +  
+               chy_car_len_um_mean + chy_car_len_um_top25_mean + muc_len_um_mean + muc_len_um_top25_mean + 
+               muc_len_um_mod_pred_carap_adjusted + muc_seg_mean + muc_seg_top25_mean,
+             data = mes_fish)
+summary(wae.lm)
+
+#just segments
+wae.lm.segs <- lm(walleye ~ ant_seg_mean + ant_seg_top25_mean,
+             data = mes_fish)
+summary(wae.lm.segs)
+
+#do one without the top25 means
+wae.lm.means.only <- lm(walleye ~ ant_len_um_mean + ant_seg_mean + bos_car_len_um_mean + carap.div.mucro_mean + chy_car_len_um_mean + 
+                          muc_len_um_mean +  muc_len_um_mod_pred_carap_adjusted + muc_seg_mean,
+                        data = mes_fish)
+summary(wae.lm.means.only)
+
+#do one with only the top25 means
+wae.lm.top25 <- lm(walleye ~ ant_len_um_top25_mean + ant_seg_top25_mean + bos_car_len_um_top25_mean + 
+                     chy_car_len_um_top25_mean + muc_len_um_top25_mean + muc_seg_top25_mean,
+             data = mes_fish)
+summary(wae.lm.top25)
+
+#visualize - easiest way to do this will be with long format data for the metrics but wide for fish
+mes_fish_long <- left_join(metrics2_rename, fish.recent, by = "lake_name") %>% 
+  mutate(full_metric = paste0(Structure, "_", metric)) %>% 
+  select(-n, -Structure, -metric) %>% 
+  relocate(full_metric, .after = lake_name)
+
+metrics_wae_plots <- ggplot(data = mes_fish_long, aes(x = walleye, y = value))+
+  geom_point()+
+  geom_smooth(method = "lm")+ 
+  facet_wrap(vars(full_metric), scales = "free")+
+  theme_classic()+
+  theme(legend.position = "none")+
+  labs(title = "Walleye CPUE vs. measurement metrics")
+metrics_wae_plots
+#ggsave(filename = "Metrics_v_walleye.png", plot = metrics_wae_plots, width = 12, height = 8, units = "in", dpi = 600)
+
+
+#visualize and an everything lm for yellow perch
+#do a multiple regression on yep cpue
+metrics_yep_plots <- ggplot(data = mes_fish_long, aes(x = yellow_perch, y = value))+
+  geom_point()+
+  geom_smooth(method = "lm")+ 
+  facet_wrap(vars(full_metric), scales = "free")+
+  theme_classic()+
+  theme(legend.position = "none")+
+  labs(title = "Yellow Perch CPUE vs. measurement metrics")
+metrics_yep_plots
+#ggsave(filename = "Metrics_v_yep.png", plot = metrics_yep_plots, width = 12, height = 8, units = "in", dpi = 600)
+
+yep.lm <- lm(yellow_perch ~ ant_len_um_mean + ant_len_um_top25_mean + ant_seg_mean + ant_seg_top25_mean + 
+               bos_car_len_um_mean + bos_car_len_um_top25_mean + carap.div.mucro_mean +  
+               chy_car_len_um_mean + chy_car_len_um_top25_mean + muc_len_um_mean + muc_len_um_top25_mean + 
+               muc_len_um_mod_pred_carap_adjusted + muc_seg_mean + muc_seg_top25_mean,
+             data = mes_fish)
+summary(yep.lm)
 
 
 
