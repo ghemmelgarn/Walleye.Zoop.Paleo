@@ -124,6 +124,7 @@ count(ID_Valid_Check, Taxa)
 
 #QAQC CHECK: this code pulls out rows that are impossible: eg. you can't ID this precisely with this structure. Check that there is nothing here.
 #Will also pull out rows with problematic NA values - spot check these and correct as needed
+#also looks for things with measurements that are impossible - eg. a Eubosmina with a measured mucro can be changed to a Bosmina
 ID_QAQC <- Sed_Data_Clean_Uncorrected_for_pairs_nodup %>% 
   filter(
     ((Remain.Type != "Headshield" & Remain.Type != "Carapace" & Remain.Type != "Ephippium") & (Taxa == "Eubosmina coregoni" | Taxa == "Bosmina longirostris")) |
@@ -134,8 +135,13 @@ ID_QAQC <- Sed_Data_Clean_Uncorrected_for_pairs_nodup %>%
      is.na(LakeName) | is.na(Remain.Type) |
     (Remain.Type == "Antennal Segment" & Taxa != "Eubosmina coregoni" & Taxa != "Bosmina longirostris" & Taxa != "Bosminid") |
       (Taxa == "Alona circumfimbriata" | Taxa == "Alona guttata" | Taxa == "Alona setulosa") | #can't reliably tell these three apart
-      (Remain.Type == "Postabdominal Claw" & Taxa != "Chydorus brevilabris" & Taxa != "Ceriodaphnia sp." & Taxa != "Bosminid" & Taxa != "Daphnia pulex complex" & Taxa != "Daphnia longispina complex" & Taxa != "Sida crystallina americana" & Taxa != "Daphnia sp." & Taxa != "Eurycercus sp." & Taxa != "Camptocercus sp." & Taxa != "Holopedium sp." & Taxa != "Diaphanosoma sp." & Taxa != "Latona setifera" & Remain.Number != "Cass_1_169")  #cass_1_169 is a true claw based on notes, the others I can't prove
-      
+      (Remain.Type == "Postabdominal Claw" & Taxa != "Chydorus brevilabris" & Taxa != "Ceriodaphnia sp." & Taxa != "Bosminid" & Taxa != "Daphnia pulex complex" & Taxa != "Daphnia longispina complex" & Taxa != "Sida crystallina americana" & Taxa != "Daphnia sp." & Taxa != "Eurycercus sp." & Taxa != "Camptocercus sp." & Taxa != "Holopedium sp." & Taxa != "Diaphanosoma sp." & Taxa != "Latona setifera" & Remain.Number != "Cass_1_169") | #cass_1_169 is a true claw based on notes, the others I can't prove
+      (!is.na(Carapace.Length.µm) & Remain.Type != "Carapace" & Remain.Type != "Ephippium") |
+      (!is.na(Mucro.Length.µm) & ((Remain.Type != "Carapace" & Remain.Type != "Ephippium") | Taxa != "Bosmina longirostris")) |
+      (!is.na(Mucro.Segments) & ((Remain.Type != "Carapace" & Remain.Type != "Ephippium") | Taxa != "Bosmina longirostris")) |
+      (!is.na(Antennule.Length.µm) & ((Remain.Type != "Headshield" & Remain.Type != "Antennal Segment") | (Taxa != "Bosmina longirostris" & Taxa != "Eubosmina coregoni" & Taxa != "Bosminid"))) |
+      (!is.na(Antennule.Segments) & ((Remain.Type != "Headshield" & Remain.Type != "Antennal Segment") | (Taxa != "Bosmina longirostris" & Taxa != "Eubosmina coregoni" & Taxa != "Bosminid"))) |
+      (!is.na(Postabdominal.Claw.Length) & (Remain.Type != "Postabdominal Claw" | (Taxa != "Daphnia longispina complex" & Taxa != "Daphnia pulex complex" & Taxa != "Daphnia sp." & Taxa != "Ceriodaphnia sp.")))
   )
 
 #To fix these ID problems identified above, run this code:
@@ -160,7 +166,14 @@ Sed_Data_Clean_Uncorrected_for_pairs_QAQC <- Sed_Data_Clean_Uncorrected_for_pair
   mutate(Carapace.Length.µm = case_when(
     Remain.Number == "Belle_1_15" ~ NA,
     Remain.Number == "Belle_1_77" ~ NA,
-    TRUE ~ Carapace.Length.µm))
+    Remain.Number == "Josephine_1_323" ~ NA, #this one has a space instead of NA so fix that
+    TRUE ~ Carapace.Length.µm)) %>% 
+  #do some manual fixes because of the structures that were measured
+  mutate(Remain.Type = case_when(Remain.Number == "Medicine_1_118" ~ "Headshield",
+                                  TRUE ~ Remain.Type)) %>% 
+  mutate(Taxa = case_when(Remain.Number == "Owasso_1_208" ~ "Bosmina longirostris",
+                           TRUE ~ Taxa))
+
                  
 #Add code here to fix specific problematic NA values if needed
 Sed_Data_Clean_Uncorrected_for_pairs_QAQC <- Sed_Data_Clean_Uncorrected_for_pairs_QAQC %>% 
@@ -169,7 +182,7 @@ Sed_Data_Clean_Uncorrected_for_pairs_QAQC <- Sed_Data_Clean_Uncorrected_for_pair
 #Check that it fixed the issue appropriately
 ID_QAQC2 <- Sed_Data_Clean_Uncorrected_for_pairs_QAQC %>% 
   filter(
-    ((Remain.Type != "Headshield" & Remain.Type != "Carapace") & (Taxa == "Eubosmina coregoni" | Taxa == "Bosmina longirostris")) |
+    ((Remain.Type != "Headshield" & Remain.Type != "Carapace" & Remain.Type != "Ephippium") & (Taxa == "Eubosmina coregoni" | Taxa == "Bosmina longirostris")) |
       ((Remain.Type != "Postabdominal Claw" & Remain.Type != "Ephippium") & (Taxa == "Daphnia pulex complex" | Taxa == "Daphnia longispina complex")) |
       (Remain.Type == "Headshield" & (Taxa == "Acroperus harpae" | Taxa == "Camptocercus sp.")) |
       (Remain.Type == "Postabdomen (no claw)" & (Taxa == "Sida crystallina americana" | Taxa == "Holopedium sp.")) |
@@ -177,8 +190,19 @@ ID_QAQC2 <- Sed_Data_Clean_Uncorrected_for_pairs_QAQC %>%
       is.na(LakeName) | is.na(Remain.Type) |
       (Remain.Type == "Antennal Segment" & Taxa != "Eubosmina coregoni" & Taxa != "Bosmina longirostris" & Taxa != "Bosminid") |
       (Taxa == "Alona circumfimbriata" | Taxa == "Alona guttata" | Taxa == "Alona setulosa") |
-      (Remain.Type == "Postabdominal Claw" & Taxa != "Chydorus brevilabris" & Taxa != "Ceriodaphnia sp." & Taxa != "Bosminid" & Taxa != "Daphnia pulex complex" & Taxa != "Daphnia longispina complex" & Taxa != "Sida crystallina americana" & Taxa != "Daphnia sp." & Taxa != "Eurycercus sp." & Taxa != "Camptocercus sp." & Taxa != "Holopedium sp." & Taxa != "Diaphanosoma sp." & Taxa != "Latona setifera" & Remain.Number != "Cass_1_169")
+      (Remain.Type == "Postabdominal Claw" & Taxa != "Chydorus brevilabris" & Taxa != "Ceriodaphnia sp." & Taxa != "Bosminid" & Taxa != "Daphnia pulex complex" & Taxa != "Daphnia longispina complex" & Taxa != "Sida crystallina americana" & Taxa != "Daphnia sp." & Taxa != "Eurycercus sp." & Taxa != "Camptocercus sp." & Taxa != "Holopedium sp." & Taxa != "Diaphanosoma sp." & Taxa != "Latona setifera" & Remain.Number != "Cass_1_169") |
+      (!is.na(Carapace.Length.µm) & Remain.Type != "Carapace" & Remain.Type != "Ephippium") |
+      (!is.na(Mucro.Length.µm) & ((Remain.Type != "Carapace" & Remain.Type != "Ephippium") | Taxa != "Bosmina longirostris")) |
+      (!is.na(Mucro.Segments) & ((Remain.Type != "Carapace" & Remain.Type != "Ephippium") | Taxa != "Bosmina longirostris")) |
+      (!is.na(Antennule.Length.µm) & ((Remain.Type != "Headshield" & Remain.Type != "Antennal Segment") | (Taxa != "Bosmina longirostris" & Taxa != "Eubosmina coregoni" & Taxa != "Bosminid"))) |
+      (!is.na(Antennule.Segments) & ((Remain.Type != "Headshield" & Remain.Type != "Antennal Segment") | (Taxa != "Bosmina longirostris" & Taxa != "Eubosmina coregoni" & Taxa != "Bosminid"))) |
+      (!is.na(Postabdominal.Claw.Length) & (Remain.Type != "Postabdominal Claw" | (Taxa != "Daphnia longispina complex" & Taxa != "Daphnia pulex complex" & Taxa != "Daphnia sp." & Taxa != "Ceriodaphnia sp.")))
   )
+
+#the ones that are left are fine, just triggered by measurements:
+#Owasso_1_95 - I remember we weren't sure if what we were seeing was a tiny mucro or not. Just leave it as is and it won't affect measurement code because I pull only B. longirostris
+#Owasso_1_235 - Just a measurement in the wrong column, will fix in measurement script
+#Medicine_1_74 - Just a measurement in the wrong column, will fix in measurement script
 
 
 
