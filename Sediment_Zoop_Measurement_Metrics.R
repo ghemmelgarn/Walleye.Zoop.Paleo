@@ -10,7 +10,7 @@ library(GGally)
 
 
 #Read in data----
-mes_data <- read.csv("Q:/Shared drives/Hansen Lab/RESEARCH PROJECTS/Walleye paleolimnology and zooplankton/Data/Processed Data/Sediment Zoop Processed Data/All_Measured_Remains2026-12-02.csv")
+mes_data <- read.csv("Q:/Shared drives/Hansen Lab/RESEARCH PROJECTS/Walleye paleolimnology and zooplankton/Data/Processed Data/Sediment Zoop Processed Data/All_Measured_Remains2026-12-08.csv")
 
 
 #make simpler names for the measurement columns and isolate columns you need for this script
@@ -21,19 +21,105 @@ mes_data_rename <- mes_data %>%
          ant_len_um = Antennule.Length.µm,
          ant_seg = Antennule.Segments,
          claw_len_um = Postabdominal.Claw.Length) %>% 
-  select(LakeName, IDed.by, Remain.Number, Remain.Type, Taxa, car_len_um, muc_len_um, muc_seg, ant_len_um, ant_seg, claw_len_um, Notes) %>% 
+  select(LakeName, IDed.by, ID.Date, Remain.Number, Remain.Type, Taxa, car_len_um, muc_len_um, muc_seg, ant_len_um, ant_seg, claw_len_um, Notes) %>% 
   #calculate the carapace divided by the mucro - useful to filter out mucros that are longer than carapace which is impossible
   mutate(carap.div.mucro = car_len_um / muc_len_um) %>% 
   #make the lake name the same for all 3 lake of the woods sites
   mutate(LakeName = case_when(
     LakeName == "Low BT3" | LakeName == "LOW BT4" | LakeName == "LOW Muskey" ~ "Lake of the Woods",
     TRUE ~ LakeName
-  ))
+  )) %>% 
+  #format dates properly (with AI help for how to do this easily)
+  mutate(ID.Date = as.Date(sub("/(\\d{2})$", "/20\\1", ID.Date), format = "%m/%d/%Y"))
+
+
+#test for measurements that may be assigned to the wrong structure/taxa
+check <- mes_data_rename %>% 
+  filter((!is.na(car_len_um) & Remain.Type != "Carapace" & Remain.Type != "Ephippium") |
+         (!is.na(muc_len_um) & ((Remain.Type != "Carapace" & Remain.Type != "Ephippium") | Taxa != "Bosmina longirostris")) |
+         (!is.na(muc_seg) & ((Remain.Type != "Carapace" & Remain.Type != "Ephippium") | Taxa != "Bosmina longirostris")) |
+         (!is.na(ant_len_um) & ((Remain.Type != "Headshield" & Remain.Type != "Antennal Segment") | (Taxa != "Bosmina longirostris" & Taxa != "Eubosmina coregoni" & Taxa != "Bosminid"))) |
+         (!is.na(ant_seg) & ((Remain.Type != "Headshield" & Remain.Type != "Antennal Segment") | (Taxa != "Bosmina longirostris" & Taxa != "Eubosmina coregoni" & Taxa != "Bosminid"))) |
+         (!is.na(claw_len_um) & (Remain.Type != "Postabdominal Claw" | (Taxa != "Daphnia longispina complex" & Taxa != "Daphnia pulex complex" & Taxa != "Daphnia sp." & Taxa != "Ceriodaphnia sp.")))
+         )
+    
+    
+#put some measurements in the correct place because they are in the wrong column
+#Owasso_1_235 mucro length was in the antennule length column 
+#Medicine_1_74 has carapace AND antennule measurements, based on remain type and the fact that a headshield in the same sample has the same ant measurements, just deleting the ant measurements
+mes_data_rename_corrected <- mes_data_rename %>% 
+  mutate(muc_len_um = case_when(Remain.Number == "Owasso_1_235" ~ 45,
+         TRUE ~ muc_len_um)) %>% 
+  mutate(ant_len_um = case_when(Remain.Number == "Owasso_1_235" ~ NA,
+                                 Remain.Number == "Medicine_1_74" ~ NA,
+                                 TRUE ~ ant_len_um)) %>% 
+  mutate(ant_seg = case_when(Remain.Number == "Medicine_1_74" ~ NA,
+                                 TRUE ~ ant_seg))
+    
+
+
+#quick plot of antennule lengths vs. segments for bosmina AND eubosmina
+#first isolate the data you want to plot and put it in order so eubosmina draws on top of the other points in the plot
+plot_data <- mes_data_rename_corrected %>% 
+  filter(!is.na(ant_len_um) & !is.na(ant_seg) & ant_seg < 100 & (Taxa == "Bosminid" | Taxa == "Bosmina longirostris" | Taxa == "Eubosmina coregoni")) %>% 
+  mutate(Taxa = factor(Taxa, levels = c("Bosminid", "Bosmina longirostris", "Eubosmina coregoni"))) %>% 
+  arrange(Taxa)
+
+
+  
+ant_len_seg_all_bosminids <- ggplot(data = plot_data, aes(x = ant_len_um, y = ant_seg, color = Taxa))+
+  geom_point(alpha = 0.8)+
+  #geom_smooth(method = "lm")+
+  theme_classic()+
+  scale_color_manual(values = c("gray", "mediumpurple", "darkorange"))
+ant_len_seg_all_bosminids
+#ggsave(filename = "Antennule_length_v_segments_ALL_BOSMINIDS.png", plot = ant_len_seg_all_bosminids, width = 10, height = 6, units = "in", dpi = 600)
+
+ant_len_seg_all_bosminids_bylake <- ggplot(data = plot_data, aes(x = ant_len_um, y = ant_seg, color = Taxa))+
+  geom_point(alpha = 0.8)+
+  #geom_smooth(method = "lm")+
+  theme_classic()+
+  facet_wrap(vars(LakeName))+
+  scale_color_manual(values = c("gray", "mediumpurple", "darkorange"))
+ant_len_seg_all_bosminids_bylake
+#ggsave(filename = "Ant_length_v_segments_by_lake_ALL_BOSMINIDS.png", plot = ant_len_seg_all_bosminids_bylake, width = 13, height = 8, units = "in", dpi = 600)
+
+#boxplot
+ant_len_all_bosminids <- ggplot(data = plot_data, aes(y = ant_len_um, x = Taxa, color = Taxa))+
+  geom_boxplot()+
+  #geom_smooth(method = "lm")+
+  theme_classic()+
+  scale_color_manual(values = c("gray", "mediumpurple", "darkorange"))
+ant_len_all_bosminids
+#ggsave(filename = "Antennule_length_boxplot_ALL_BOSMINIDS.png", plot = ant_len_all_bosminids, width = 10, height = 6, units = "in", dpi = 600)
+
+
+#look at ID over time, for each group separately and excluding "Bosminid"
+ant_len_time <- ggplot(data = subset(plot_data, Taxa != "Bosminid"), aes(x = ant_len_um, y = ant_seg, color = ID.Date))+
+  geom_point(alpha = 0.8)+
+  #geom_smooth(method = "lm")+
+  theme_classic()+
+  facet_wrap(vars(Taxa))+
+  scale_color_viridis_c(trans = "date")
+ant_len_time
+#ggsave(filename = "Ant_length_v_segments_by_date.png", plot = ant_len_time, width = 13, height = 8, units = "in", dpi = 600)
+
+
+#look at ID over time, for each lake separately, only Bosmina longirostris
+ant_len_time_bosONLY <- ggplot(data = subset(plot_data, Taxa == "Bosmina longirostris"), aes(x = ant_len_um, y = ant_seg, color = ID.Date))+
+  geom_point(alpha = 0.8)+
+  #geom_smooth(method = "lm")+
+  theme_classic()+
+  facet_wrap(vars(LakeName))+
+  scale_color_viridis_c(trans = "date")
+ant_len_time_bosONLY
+#ggsave(filename = "Ant_length_v_segments_by_date_lake_BOSonly.png", plot = ant_len_time_bosONLY, width = 13, height = 8, units = "in", dpi = 600)
+
 
 
 
 #pivot longer
-mes_data_long <- mes_data_rename %>% 
+mes_data_long <- mes_data_rename_corrected %>% 
   pivot_longer(cols = c(car_len_um, muc_len_um, muc_seg, ant_len_um, ant_seg, claw_len_um, carap.div.mucro), names_to = "Structure", values_to = "Measurement") %>% 
   filter(!is.na(Measurement))
 
@@ -64,7 +150,7 @@ mes_long_complete <- mes_data_long %>%
     TRUE ~ Structure
   ))
 
-#make boxplots of these - and save
+#make boxplots of these - don't save this one because it is before corrections!
 length_boxplots <- ggplot(data = mes_long_complete, aes(x = LakeName, y = Measurement))+
   geom_boxplot()+
   facet_wrap(vars(Structure), scales = "free")+
@@ -98,15 +184,21 @@ for (i in unique(mes_long_complete$Structure)){
     labs(title = i)
 }
 
+#are there any mucros that are recorded as longer than carapaces? - not possible
+MC_test <- mes_long_complete %>%
+  pivot_wider(names_from = Structure, values_from = Measurement) %>% 
+  filter(muc_len_um > bos_car_len_um)
+
+
 #problems:
 #definitely need to fix
   #Josephine_1_231 both mucro length and segment count listed as 33 - change segment count to NA
   #Silver_1_38 carap length = 43 and mucro length = 319 - need to switch there
   #silver_1_65 the mucro is so much shorter than the carapace and there's a note saying not sure if its actually a mucro - delete this one
+  #Leech_1_47, Leech_1_157, and Silver_1_38 have mucros longer than carapaces - just switch these measurements and they make sense
 
 #maybe fix depending on outlier analysis
   #There are 6 Leech mucros that are VERY long, some as long or longer than carapace length... may be a case of selecting wrong objective lens in microscope software
-  #lets say the carapace has to be at least 1.5x times longer than the carapace to be considered actual data - there is a breakpoint in the data here, and mucro definitely can't be longer than carapace
 
 #Make changes that need to happen for sure:
 mes_long_complete_rev <- mes_long_complete %>% 
@@ -116,9 +208,15 @@ mes_long_complete_rev <- mes_long_complete %>%
       Remain.Number == "Silver_1_65" & Structure  ==  "muc_len_um" ~ NA,
       Remain.Number == "Silver_1_38" & Structure  ==  "muc_len_um" ~ 43,
       Remain.Number == "Silver_1_38" & Structure  ==  "bos_car_len_um" ~ 319,
+      Remain.Number == "Leech_1_47" & Structure  ==  "muc_len_um" ~ 41,
+      Remain.Number == "Leech_1_47" & Structure  ==  "bos_car_len_um" ~ 71,
+      Remain.Number == "Leech_1_157" & Structure  ==  "muc_len_um" ~ 92,
+      Remain.Number == "Leech_1_157" & Structure  ==  "bos_car_len_um" ~ 179,
       #also need to fix the carap.div.mucro calculated from these
       Remain.Number == "Silver_1_38" & Structure  ==  "carap.div.mucro" ~ 319/43,
       Remain.Number == "Silver_1_65" & Structure  ==  "carap.div.mucro" ~ NA,
+      Remain.Number == "Leech_1_47" & Structure  ==  "carap.div.mucro" ~ 71/41,
+      Remain.Number == "Leech_1_157" & Structure  ==  "carap.div.mucro" ~ 179/92,
       TRUE ~ Measurement),
   ) %>% 
   #remove the NA values I just created
@@ -136,6 +234,7 @@ ggplot(data = mes_long_complete_rev, aes(x = Measurement, fill = IDed.by))+
 #to be considered an outlier, it has to be outside the 1.5IQR limits for the data across all lakes AND outside the lake-specific 1.5IQR
 #this would let a skewed or generally large/small lake-specific distribution "save" points that are not odd for that specific lake
 #Then individually look at each one designated to drop because Adam said to be careful and only drop things that are truly outrageous and MUST be measurement errors - generally err on the side of keep things in
+#EXCEPT - using general (all lakes combined) 1.5 IQR cutoff (192.5 um) for all antennule lengths - we spent a lot of time considering this and decided longer than this is an ID mistake
 
 #calculate interquartile ranges by structure across all lakes
 n <- length(unique(mes_long_complete_rev$Structure))
@@ -271,28 +370,35 @@ for (i in unique(mes_long_complete_rev_IQR$Structure)){
 
 #manually reassign where needed:
 #changing them most back to don't drop because nothing was super egregious and no doubt it was wrong, there are some outliers but they are plausible so leaving them in
+#I have no idea why I didn't use a dplyr pipe here but oh well it's done now
 mes_long_complete_rev_IQR$drop.final <- case_when(
   mes_long_complete_rev_IQR$Structure == "chy_car_len_um" ~ "no", #all chydorid carapaces okay
   mes_long_complete_rev_IQR$Structure == "bos_car_len_um" ~ "no", #all bosminid carapaces okay
   mes_long_complete_rev_IQR$Structure == "muc_len_um" & mes_long_complete_rev_IQR$LakeName != "Leech" & mes_long_complete_rev_IQR$LakeName != "Josephine" ~ "no", #The leech and josephine mucros have to be a mistake, but for other lakes they are close enough to leave
   mes_long_complete_rev_IQR$Structure == "carap.div.mucro" ~ "no", #not using the carap to mucro ratio to decide anything but did check they are reasonable and looks okay. Probably some mistakes but can't be sure
-  mes_long_complete_rev_IQR$Structure == "ant_len_um" ~ "no", #there are enough really big ones that I can't justify getting rid of them - very likely these are objective mistakes or misIDed eubosmina but unfortunately have to keep them
+  mes_long_complete_rev_IQR$Structure == "ant_len_um" & mes_long_complete_rev_IQR$drop.general == "yes" ~ "yes", #using general (all lakes combined) 1.5 IQR cutoff (192.5 um) for all antennule lengths - we spent a lot of time considering this and decided longer than this is an ID mistake
   mes_long_complete_rev_IQR$Structure == "ant_seg" ~ "no",#nothing outrageous here  
   TRUE ~ mes_long_complete_rev_IQR$drop.both)
 #note: no mucro segments flagged
 #also flag the mucro/carapace ratios for the mucro lengths we are dropping
+#and the segment counts of the same structures as the ant lengths we are dropping because they are likely misIDed Eubosmina
 #get a list of those remain numbers:
-muc.drop <- mes_long_complete_rev_IQR %>% 
+drop <- mes_long_complete_rev_IQR %>% 
   filter(drop.final == "yes") %>% 
   distinct(Remain.Number)
-#apply to the carapace/mucro ratios
+#apply to the carapace/mucro ratios and ant segments
 mes_long_complete_rev_IQR$drop.final <- case_when(
-  mes_long_complete_rev_IQR$Structure == "carap.div.mucro" & mes_long_complete_rev_IQR$Remain.Number %in% muc.drop$Remain.Number ~ "yes",
+  mes_long_complete_rev_IQR$Structure == "carap.div.mucro" & mes_long_complete_rev_IQR$Remain.Number %in% drop$Remain.Number ~ "yes",
+  mes_long_complete_rev_IQR$Structure == "ant_seg" & mes_long_complete_rev_IQR$Remain.Number %in% drop$Remain.Number ~ "yes",
   TRUE ~ mes_long_complete_rev_IQR$drop.final)
+
 
 #notes on dropping Leech and Josephine long mucros: - 
 #dividing those measurements by 2 puts them in exactly the range of the rest of the mucro measurements for their lake, which suggests the incorrect objective was selected (eg. 40x instead of 20x)
 #they are also all in similar remain number range so it happened consecutively
+
+#notes on dropping long antennules
+#They were comfortably in the range of Eubosmina antennule length, most of them happened early in the ID process when we were learning, and they only appear in lakes that also have Eubosmina in them
 
 #drop the measurements where needed, get rid of all the extra columns
 mes_data_long_clean <- mes_long_complete_rev_IQR %>% 
@@ -309,19 +415,21 @@ test <- mes_data_wide_clean %>%
 #good
 
 #remove all the datasets getting up to this point and just keep cleaned data
-rm(test, IQR_by_structure, hist_by_lake, hist_by_lake2, IQR_by_structure_lake, IQR_data, IQR_lake, mes_data, mes_data_long, mes_data_rename, lake_count_by_structure_taxa,
+rm(test, IQR_by_structure, hist_by_lake, hist_by_lake2, IQR_by_structure_lake, IQR_data, IQR_lake, mes_data, mes_data_long, mes_data_rename, mes_data_rename_corrected, lake_count_by_structure_taxa,
    mes_long_complete, mes_long_complete_rev, mes_long_complete_rev_IQR, mes_long_complete_rev_IQR_temp, muc.drop, plot_data, i, IQR, j, k, lower, upper, n, Q1, Q3)
 
 
 #Exploratory plots and correlations------------------------
 
-#make new boxplots with the cleaned data
+#make new boxplots with the cleaned data - save this one!
 length_boxplots_no_ouliers <- ggplot(data = mes_data_long_clean, aes(x = LakeName, y = Measurement))+
   geom_boxplot()+
   facet_wrap(vars(Structure), scales = "free")+
   theme_classic()+
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 length_boxplots_no_ouliers 
+#ggsave(filename = "Structure_Length_Boxplots_postQAQC.png", plot = length_boxplots_no_outliers, width = 12, height = 8, units = "in", dpi = 600)
+
 
 length_boxplots_no_ouliers_lakesgrouped <- ggplot(data = mes_data_long_clean, aes(x = Structure, y = Measurement))+
   geom_boxplot()+
@@ -517,7 +625,7 @@ mucro_carap <- ggplot(data = mes_data_wide_clean, aes(x = bos_car_len_um, y = mu
   geom_smooth(method = "lm")+
   theme_classic()
 mucro_carap
-ggsave(filename = "Carapace_v_mucro_length.png", plot = mucro_carap, width = 12, height = 8, units = "in", dpi = 600)
+#ggsave(filename = "Carapace_v_mucro_length.png", plot = mucro_carap, width = 12, height = 8, units = "in", dpi = 600)
 
 #try this again by lake
 mucro_lm_lake <- lm(muc_len_um ~ bos_car_len_um_scale + LakeName, data = mes_data_wide_clean)
